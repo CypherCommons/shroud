@@ -334,6 +334,23 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
     [deleteWallet, saveToDisk, wallets],
   );
 
+  // A storage password changes whether background scanning is on by default: the scan key lives
+  // outside the password. Reconcile as soon as one is set or removed.
+  const encryptStorage = useCallback(async (password: string) => {
+    await shroudApp.encryptStorage(password);
+    await syncBackgroundScanState(shroudApp.getWallets()).catch(error =>
+      console.warn('[StorageProvider] Background scan re-sync after encrypting storage failed:', error),
+    );
+  }, []);
+
+  const decryptStorage = useCallback(async (password: string) => {
+    const decrypted = await shroudApp.decryptStorage(password);
+    await syncBackgroundScanState(shroudApp.getWallets()).catch(error =>
+      console.warn('[StorageProvider] Background scan re-sync after decrypting storage failed:', error),
+    );
+    return decrypted;
+  }, []);
+
   const resetWallets = useCallback(() => {
     setWallets(shroudApp.getWallets());
     // The visible storage changed (e.g. to the decoy): background scanning must not keep
@@ -644,7 +661,7 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
       fetchWalletTransactions: shroudApp.fetchWalletTransactions,
       fetchAndSaveWalletTransactions,
       isStorageEncrypted: shroudApp.storageIsEncrypted,
-      encryptStorage: shroudApp.encryptStorage,
+      encryptStorage,
       exportEncryptedBackup: shroudApp.exportEncryptedBackup,
       startAndDecrypt,
       cachedPassword: shroudApp.cachedPassword,
@@ -656,7 +673,7 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
       createFakeStorage: shroudApp.createFakeStorage,
       resetWallets,
       wipeDevice,
-      decryptStorage: shroudApp.decryptStorage,
+      decryptStorage,
       isPasswordInUse: shroudApp.isPasswordInUse,
       walletTransactionUpdateStatus,
       setWalletTransactionUpdateStatus,
@@ -679,6 +696,8 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
       setWalletsInitialized,
       refreshAllWalletTransactions,
       resetWallets,
+      encryptStorage,
+      decryptStorage,
       wipeDevice,
       walletTransactionUpdateStatus,
       handleWalletDeletion,

@@ -1,18 +1,26 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { ShroudApp } from '../../class';
 import { HDSilentPaymentsWallet } from '../../class/wallets/hd-bip352-wallet';
 import type { TWallet } from '../../class/wallets/types';
 import { requestNotificationPermission, startBackgroundScanning, stopBackgroundScanning } from '../../modules/BackgroundScanManager';
 import { deleteScanCredentials, provisionScanCredentials, readScanCredentials, updateScanCursor } from './BackgroundScanCredentials';
-import { clearStaging, readStaging } from './ScanStagingStore';
+import { clearStaging, takeStaging } from './ScanStagingStore';
 
-const USER_PREF_KEY = 'background_scan_user_pref'; // 'on' | 'off'; absent = on (default)
+const USER_PREF_KEY = 'background_scan_user_pref'; // 'on' | 'off'
 
+/**
+ * On unless the user turned it off — except behind a storage password, where it stays off until
+ * the user turns it on. Background scanning keeps the scan key in a keychain entry that the
+ * password does not protect, so with a password (or a decoy) it has to be a deliberate choice.
+ */
 export async function isBackgroundScanningEnabledByUser(): Promise<boolean> {
   try {
-    return (await AsyncStorage.getItem(USER_PREF_KEY)) !== 'off';
+    const pref = await AsyncStorage.getItem(USER_PREF_KEY);
+    if (pref === 'on' || pref === 'off') return pref === 'on';
+    return !(await ShroudApp.getInstance().storageIsEncrypted());
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -20,15 +28,21 @@ export function findScannableWallet(wallets: TWallet[]): HDSilentPaymentsWallet 
   return wallets.find((w): w is HDSilentPaymentsWallet => w instanceof HDSilentPaymentsWallet);
 }
 
-async function mergeStaged(wallets: TWallet[]): Promise<number> {
+/**
+ * Merge whatever background scans have staged into the wallet. Run before the
+ * wallets are shown, and again whenever the app returns to the foreground.
+ * Idempotent and cheap when staging is empty.
+ *
+ * @returns number of staged UTXOs merged (caller should persist if > 0)
+ */
+export async function mergeStagedResults(wallets: TWallet[]): Promise<number> {
   const wallet = findScannableWallet(wallets);
   if (!wallet) return 0;
 
-  const staged = await readStaging();
+  const staged = await takeStaging();
   if (!staged) return 0;
 
   const merged = wallet.mergeStagedScanResults(staged);
-  await clearStaging();
   // The wallet now covers everything that was staged. Move the background cursor with it, or the
   // next run starts behind, finds the same payments again and notifies a second time.
   await updateScanCursor(wallet.getID(), wallet.getLastScannedBlock());
@@ -36,25 +50,6 @@ async function mergeStaged(wallets: TWallet[]): Promise<number> {
     console.log(`[BackgroundScan] Merged ${merged} staged UTXO(s)`);
   }
   return merged;
-}
-
-let mergeInFlight: Promise<number> | null = null;
-
-/**
- * Merge whatever background scans have staged into the wallet. Run before the
- * wallets are shown, and again whenever the app returns to the foreground.
- * Idempotent and cheap when staging is empty.
- *
- * One at a time: app start and the foreground transition both call this, and a
- * keychain read that overlaps the other call's reset fails on Android.
- *
- * @returns number of staged UTXOs merged (caller should persist if > 0)
- */
-export function mergeStagedResults(wallets: TWallet[]): Promise<number> {
-  mergeInFlight ??= mergeStaged(wallets).finally(() => {
-    mergeInFlight = null;
-  });
-  return mergeInFlight;
 }
 
 /** Remove the scan credentials, staged data and OS scheduling. */

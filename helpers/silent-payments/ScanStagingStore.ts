@@ -17,6 +17,18 @@ const KEYCHAIN_OPTIONS: SetOptions = {
   accessible: Keychain.ACCESSIBLE.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
 };
 
+// One staging operation at a time. A scan and a merge can run in the same JS runtime (iOS mounts
+// the whole app on a background launch), and each is a read followed by a write: interleaved, a
+// merge's reset wipes a find the scan appended in between, and the scan's next append then moves
+// the cursor past it.
+let queue: Promise<unknown> = Promise.resolve();
+
+function exclusive<T>(operation: () => Promise<T>): Promise<T> {
+  const run = queue.then(operation, operation);
+  queue = run.catch(() => undefined);
+  return run;
+}
+
 /** Throws when the keychain cannot be read: only a missing entry means "nothing staged". */
 async function readStagingStrict(): Promise<StagedScanData | null> {
   const result = await Keychain.getGenericPassword({ service: SERVICE });
@@ -28,13 +40,37 @@ async function readStagingStrict(): Promise<StagedScanData | null> {
   return staged;
 }
 
-export async function readStaging(): Promise<StagedScanData | null> {
+async function readStagingOrNull(): Promise<StagedScanData | null> {
   try {
     return await readStagingStrict();
   } catch (error) {
     console.warn('[BackgroundScan] Failed to read staging:', error);
     return null;
   }
+}
+
+async function resetStaging(): Promise<void> {
+  try {
+    await Keychain.resetGenericPassword({ service: SERVICE });
+  } catch (error) {
+    console.warn('[BackgroundScan] Failed to clear staging:', error);
+  }
+}
+
+export function readStaging(): Promise<StagedScanData | null> {
+  return exclusive(readStagingOrNull);
+}
+
+/**
+ * Hand over everything staged and leave staging empty, as one step. Whatever a scan appends
+ * afterwards starts a new record, so nothing is ever removed without having been handed over.
+ */
+export function takeStaging(): Promise<StagedScanData | null> {
+  return exclusive(async () => {
+    const staged = await readStagingOrNull();
+    if (staged) await resetStaging();
+    return staged;
+  });
 }
 
 async function writeStaging(staged: StagedScanData): Promise<void> {
@@ -52,27 +88,25 @@ async function writeStaging(staged: StagedScanData): Promise<void> {
  *
  * @returns how many of `utxos` were not staged already
  */
-export async function appendStagedUtxos(walletID: string, utxos: SilentPaymentUTXOSerializable[], newCursor: number): Promise<number> {
-  const existing = await readStagingStrict();
-  const base: StagedScanData =
-    existing && existing.walletID === walletID ? existing : { walletID, cursor: 0, utxos: [], updatedAt: 0, schema: 1 };
+export function appendStagedUtxos(walletID: string, utxos: SilentPaymentUTXOSerializable[], newCursor: number): Promise<number> {
+  return exclusive(async () => {
+    const existing = await readStagingStrict();
+    const base: StagedScanData =
+      existing && existing.walletID === walletID ? existing : { walletID, cursor: 0, utxos: [], updatedAt: 0, schema: 1 };
 
-  const seen = new Set(base.utxos.map(u => `${u.txid}:${u.vout}`));
-  const fresh = utxos.filter(u => !seen.has(`${u.txid}:${u.vout}`));
+    const seen = new Set(base.utxos.map(u => `${u.txid}:${u.vout}`));
+    const fresh = utxos.filter(u => !seen.has(`${u.txid}:${u.vout}`));
 
-  await writeStaging({
-    ...base,
-    cursor: Math.max(base.cursor, newCursor),
-    utxos: [...base.utxos, ...fresh],
-    updatedAt: Date.now(),
+    await writeStaging({
+      ...base,
+      cursor: Math.max(base.cursor, newCursor),
+      utxos: [...base.utxos, ...fresh],
+      updatedAt: Date.now(),
+    });
+    return fresh.length;
   });
-  return fresh.length;
 }
 
-export async function clearStaging(): Promise<void> {
-  try {
-    await Keychain.resetGenericPassword({ service: SERVICE });
-  } catch (error) {
-    console.warn('[BackgroundScan] Failed to clear staging:', error);
-  }
+export function clearStaging(): Promise<void> {
+  return exclusive(resetStaging);
 }
