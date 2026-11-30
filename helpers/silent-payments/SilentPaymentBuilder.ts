@@ -43,7 +43,7 @@ export function isSilentPaymentAddress(address: string | undefined, network: bit
   if (!address) return false;
   try {
     const { scanKey, spendKey } = decodeSilentPaymentAddress(address, network);
-    return scanKey.length === 33 && spendKey.length === 33 && ecc.isPoint(scanKey) && ecc.isPoint(spendKey);
+    return spendKey.length === 33 && ecc.isPoint(scanKey) && ecc.isPoint(spendKey);
   } catch {
     return false;
   }

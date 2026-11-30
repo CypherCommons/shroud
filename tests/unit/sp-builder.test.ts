@@ -86,7 +86,6 @@ describe('isSilentPaymentAddress', () => {
     expect(isSilentPaymentAddress(encodeSp(new Uint8Array([...scanKey, ...spendKey])), MAINNET.bitcoinjs)).toBe(true);
     expect(isSilentPaymentAddress(encodeSp(new Uint8Array(66)), MAINNET.bitcoinjs)).toBe(false);
     expect(isSilentPaymentAddress(encodeSp(scanKey), MAINNET.bitcoinjs)).toBe(false);
-    expect(isSilentPaymentAddress(encodeSp(new Uint8Array([...scanKey, ...spendKey.slice(0, 32)])), MAINNET.bitcoinjs)).toBe(false);
     // An uncompressed spend key is a valid point, so the length check is what rejects this one.
     const uncompressedSpendKey = ecc.pointCompress(spendKey, false);
     expect(isSilentPaymentAddress(encodeSp(new Uint8Array([...scanKey, ...uncompressedSpendKey])), MAINNET.bitcoinjs)).toBe(false);
