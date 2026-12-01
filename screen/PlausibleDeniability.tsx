@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { StackActions } from '@react-navigation/native';
+import { CommonActions } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import triggerHapticFeedback, { HapticFeedbackTypes } from '../modules/hapticFeedback';
 import presentAlert from '../components/Alert';
@@ -54,10 +54,8 @@ const PlausibleDeniability: React.FC = () => {
       setModalType(MODAL_TYPES.SUCCESS);
 
       success = true;
-      setTimeout(async () => {
-        const popToTop = StackActions.popToTop();
-        navigation.dispatch(popToTop);
-      }, 3000);
+      // The new storage has no wallet yet, and home can't do anything without one.
+      setTimeout(() => navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'Onboarding' }] })), 3000);
     } catch {
       success = false;
       setIsLoading(false);

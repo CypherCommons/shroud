@@ -143,6 +143,6 @@ const styles = StyleSheet.create({
   text: { flexGrow: 0, flexShrink: 1 },
   title: { fontFamily: ClashFont.medium, fontSize: 20, lineHeight: 28, textAlign: 'center' },
   message: { fontFamily: ClashFont.regular, fontSize: 15, lineHeight: 22, textAlign: 'center', marginTop: 8 },
-  inputBox: { borderRadius: 12, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 4, marginTop: 16 },
+  inputBox: { minHeight: 48, borderRadius: 12, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 4, marginTop: 16 },
   buttons: { gap: 12, marginTop: 24 },
 });

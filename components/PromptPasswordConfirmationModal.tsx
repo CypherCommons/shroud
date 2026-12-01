@@ -352,6 +352,8 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 24,
     paddingTop: 24,
+    // The footer floats over the sheet, so leave it room: 24 + the 56 button + 24.
+    paddingBottom: 104,
   },
   title: {
     fontFamily: ClashFont.medium,
