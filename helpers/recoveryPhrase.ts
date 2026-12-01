@@ -103,3 +103,30 @@ export function assessPhrase(
   if (filled === 0) return { phrase: null, note: null };
   return { phrase: null, note: { kind: 'progress', entered: filled, total: grid.size } };
 }
+
+const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** A real YYYY-MM-DD, the shape the birth-date field asks for — not just anything the pattern matches. */
+function isCalendarDate(text: string): boolean {
+  const match = text.match(CALENDAR_DATE);
+  if (!match) return false;
+  const [year, month, day] = [parseInt(match[1], 10), parseInt(match[2], 10), parseInt(match[3], 10)];
+  if (month < 1 || month > 12 || day < 1) return false;
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  return day <= (month === 2 && !leap ? 28 : DAYS_IN_MONTH[month - 1]);
+}
+
+/**
+ * Splits scanned or pasted text into its seed and birth date when it carries both:
+ * `seed|YYYY-MM-DD`, the seed a plain phrase or a standard SeedQR. Anything else — a bare phrase,
+ * no `|`, a date that isn't one — returns null so the caller fills the grid with the text as it is.
+ */
+export function splitSeedWithBirthDate(text: string): { seedText: string; birthDate: string } | null {
+  const bar = text.indexOf('|');
+  if (bar === -1) return null;
+  const seedText = text.slice(0, bar).trim();
+  const birthDate = text.slice(bar + 1).trim();
+  if (!seedText || !isCalendarDate(birthDate)) return null;
+  return { seedText, birthDate };
+}

@@ -19,7 +19,7 @@ import PillSegmentedControl from '../../components/PillSegmentedControl';
 import RecoveryPhraseGrid from '../../components/RecoveryPhraseGrid';
 import WordSuggestionBar, { WORD_SUGGESTION_BAR_HEIGHT } from '../../components/WordSuggestionBar';
 import { useRecoveryPhraseInput } from '../../hooks/useRecoveryPhraseInput';
-import { GRID_SIZES, PhraseNote } from '../../helpers/recoveryPhrase';
+import { GRID_SIZES, PhraseNote, splitSeedWithBirthDate } from '../../helpers/recoveryPhrase';
 import ClipboardIcon from '../../components/icons/ClipboardIcon';
 import RestoreSuccessSheet from '../../components/RestoreSuccessSheet';
 import { BottomModalHandle } from '../../components/BottomModal';
@@ -115,7 +115,7 @@ const ImportWallet = () => {
 
   // Takes a phrase the recovery-phrase input has already checked against the wordlists and checksum.
   const restoreWallet = useCallback(
-    async (phrase: string) => {
+    async (phrase: string, dateForThisRestore?: string) => {
       try {
         if (await Clipboard.hasString()) {
           Clipboard.setString('');
@@ -131,7 +131,7 @@ const ImportWallet = () => {
       try {
         const wallet = HDSilentPaymentsWallet.fromMnemonic(phrase);
 
-        const birthHeightResult = await resolveBirthHeight(birthDate);
+        const birthHeightResult = await resolveBirthHeight(dateForThisRestore ?? birthDate);
         if (!birthHeightResult.ok) {
           const messages: Record<Extract<BirthHeightResult, { ok: false }>['error'], string> = {
             invalid_date: loc.wallet_birth.error_invalid_date,
@@ -173,23 +173,37 @@ const ImportWallet = () => {
     if (phraseInput.phrase) restoreWallet(phraseInput.phrase);
   }, [restoreWallet, phraseInput.phrase]);
 
+  // Fills the pills from scanned or pasted text, and the birth date too when it carries one
+  // (`seed|YYYY-MM-DD`). Returns the phrase once it's valid, and the date the text carried.
+  const fillFromScannedText = useCallback(
+    (text: string): { phrase: string | null; scannedBirthDate: string | null } => {
+      const split = splitSeedWithBirthDate(text);
+      if (split) setBirthDate(split.birthDate);
+      const phrase = fillFromText(split ? split.seedText : text);
+      return { phrase, scannedBirthDate: split ? split.birthDate : null };
+    },
+    [fillFromText],
+  );
+
   const onBarScanned = useCallback(
     (value: string | { data: any }) => {
       // no objects here, only strings
       const newValue: string = typeof value !== 'string' ? value.data + '' : value;
       // A scanned phrase restores straight away. Anything else stays in the pills, where the
       // words that are wrong show up in red.
-      const phrase = fillFromText(newValue);
-      if (phrase) setTimeout(() => restoreWallet(phrase), 500);
+      const { phrase, scannedBirthDate } = fillFromScannedText(newValue);
+      if (phrase) setTimeout(() => restoreWallet(phrase, scannedBirthDate ?? birthDate), 500);
     },
-    [fillFromText, restoreWallet],
+    [fillFromScannedText, restoreWallet, birthDate],
   );
 
   useEffect(() => {
     const data = route.params?.onBarScanned;
     if (data) {
-      onBarScanned(data);
+      // Off the route before the scan is handled: handling it can re-render, which re-runs
+      // this effect, and a second run must not restore the same QR twice.
       navigation.setParams({ onBarScanned: undefined });
+      onBarScanned(data);
     }
   }, [route.name, onBarScanned, route.params?.onBarScanned, navigation]);
 
@@ -213,11 +227,11 @@ const ImportWallet = () => {
 
   const onPasteFromClipboard = useCallback(async () => {
     try {
-      fillFromText(await readClipboardForPaste());
+      fillFromScannedText(await readClipboardForPaste());
     } catch (error) {
       presentAlert({ message: (error as Error).message });
     }
-  }, [fillFromText]);
+  }, [fillFromScannedText]);
 
   const onDoneFromSuccessSheet = useCallback(async () => {
     await successSheetRef.current?.dismiss();
@@ -238,7 +252,7 @@ const ImportWallet = () => {
         color={colors.white}
         testID="DoImport"
       />
-      <AddressInputScanButton onChangeText={fillFromText} testID="ScanImport" />
+      <AddressInputScanButton onChangeText={fillFromScannedText} testID="ScanImport" />
     </View>
   );
 
