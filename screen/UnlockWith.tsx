@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useReducer, useRef } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { AppState, Image, StyleSheet, View } from 'react-native';
 import triggerHapticFeedback, { HapticFeedbackTypes } from '../modules/hapticFeedback';
 import SafeArea from '../components/SafeArea';
 import PinEntry from '../components/PinEntry';
@@ -124,7 +124,19 @@ const UnlockWith: React.FC = () => {
       }
     };
 
-    startUnlock();
+    // iOS mounts the app for a background scan too. Unlocking there is wrong twice over: nobody is
+    // looking, and on a locked phone the wallet storage is unreadable, which startAndDecrypt takes
+    // for "no wallets" — the app would sit on onboarding over a real wallet. Wait to be seen.
+    if (AppState.currentState !== 'background') {
+      startUnlock();
+      return;
+    }
+    const subscription = AppState.addEventListener('change', appState => {
+      if (appState === 'background') return;
+      subscription.remove();
+      startUnlock();
+    });
+    return () => subscription.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
