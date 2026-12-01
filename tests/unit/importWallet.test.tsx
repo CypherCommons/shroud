@@ -14,6 +14,7 @@ import { useExtendedNavigation } from '../../hooks/useExtendedNavigation';
 import { getDefaultIndexer } from '../../modules/SilentPaymentIndexer';
 import presentAlert from '../../components/Alert';
 import { FOCUS_HANDOFF_MS } from '../../hooks/useRecoveryPhraseInput';
+import { setActiveNetwork } from '../../modules/network';
 import loc from '../../loc';
 
 jest.mock('../../hooks/context/useStorage');
@@ -282,6 +283,16 @@ describe('unit - ImportWallet', () => {
   });
 
   describe('scanning', () => {
+    // What a date in a QR resolves to: the height the indexer gives for it, clamped to the tip.
+    const stubBirthHeightLookup = () => {
+      mockGetDefaultIndexer.mockReturnValue({
+        getLatestBlockHeight: jest.fn().mockResolvedValue({ height: 900_000 }),
+        getBlockHeightByTimestamp: jest.fn().mockResolvedValue({ blockHeight: 890_000 }),
+      });
+    };
+
+    afterEach(() => setActiveNetwork('bitcoin'));
+
     it('restores a scanned phrase without a tap', async () => {
       mockRoute.params = { onBarScanned: VALID_MNEMONIC };
       const { getByTestId } = renderScreen();
@@ -291,12 +302,80 @@ describe('unit - ImportWallet', () => {
       await waitFor(() => getByTestId('RestoreSuccessDoneButton'));
     });
 
+    it('fills the birth date a scanned QR carries, and restores from it rather than the chain floor', async () => {
+      stubBirthHeightLookup();
+      mockRoute.params = { onBarScanned: `${VALID_MNEMONIC}|2024-06-15` };
+      const { getByTestId } = renderScreen();
+
+      await waitFor(() => assert.strictEqual(getByTestId('BirthDateInput').props.value, '2024-06-15'));
+      await waitFor(() => assert.strictEqual(addAndSaveWallet.mock.calls.length, 1));
+
+      const [savedWallet] = addAndSaveWallet.mock.calls[0];
+      assert.strictEqual(savedWallet.getSecret(), VALID_MNEMONIC);
+      assert.strictEqual(savedWallet.getEffectiveBirthHeight(), 890_000);
+      assert.strictEqual(savedWallet.getPendingBirthTimestamp(), null);
+      await waitFor(() => getByTestId('RestoreSuccessDoneButton'));
+    });
+
+    it('splits a scanned SeedQR the same way when it carries a date', async () => {
+      stubBirthHeightLookup();
+      mockRoute.params = { onBarScanned: `${'0000'.repeat(11)}0003|2024-06-15` };
+      renderScreen();
+
+      await waitFor(() => assert.strictEqual(addAndSaveWallet.mock.calls.length, 1));
+      assert.strictEqual(addAndSaveWallet.mock.calls[0][0].getSecret(), VALID_MNEMONIC);
+      assert.strictEqual(addAndSaveWallet.mock.calls[0][0].getEffectiveBirthHeight(), 890_000);
+    });
+
+    it('fills the date on signet too, where the floor is genesis and without one a scan starts at block 0', async () => {
+      setActiveNetwork('signet');
+      mockGetDefaultIndexer.mockReturnValue({
+        getLatestBlockHeight: jest.fn().mockResolvedValue({ height: 333_220 }),
+        getBlockHeightByTimestamp: jest.fn().mockResolvedValue({ blockHeight: 320_000 }),
+      });
+      mockRoute.params = { onBarScanned: `${VALID_MNEMONIC}|2026-06-15` };
+      renderScreen();
+
+      await waitFor(() => assert.strictEqual(addAndSaveWallet.mock.calls.length, 1));
+      const [savedWallet] = addAndSaveWallet.mock.calls[0];
+      assert.strictEqual(savedWallet.getSecret(), VALID_MNEMONIC);
+      // Signet's BIP-352 floor is 0, so the height the date resolved to is exactly where scanning starts.
+      assert.strictEqual(savedWallet.getEffectiveBirthHeight(), 320_000);
+    });
+
+    it('restores a scanned plain phrase with the date typed before the scan', async () => {
+      stubBirthHeightLookup();
+      const { getByTestId } = renderScreen();
+
+      fireEvent.changeText(getByTestId('BirthDateInput'), '2024-05-10');
+      // The scanner's way back into the screen: the route param, then any re-render hands it to
+      // the effect that handles it.
+      mockRoute.params = { onBarScanned: VALID_MNEMONIC };
+      fireEvent.changeText(getByTestId('MnemonicWordInput1'), 'abandon');
+
+      await waitFor(() => assert.strictEqual(addAndSaveWallet.mock.calls.length, 1));
+      assert.strictEqual(addAndSaveWallet.mock.calls[0][0].getSecret(), VALID_MNEMONIC);
+      assert.strictEqual(addAndSaveWallet.mock.calls[0][0].getEffectiveBirthHeight(), 890_000);
+    });
+
     it('puts a scanned code that is not a phrase in the pills instead of trying it', async () => {
       mockRoute.params = { onBarScanned: 'this is not a real seed phrase' };
       const { getByTestId } = renderScreen();
 
       assert.strictEqual(getByTestId('MnemonicWordInput2').props.value, 'is');
       assert.strictEqual(getByTestId('RecoveryPhraseNote').props.children, loc.wallets.restore_unknown_words);
+      await new Promise(resolve => setTimeout(resolve, 700));
+      assert.strictEqual(addAndSaveWallet.mock.calls.length, 0);
+      assert.strictEqual(mockPresentAlert.mock.calls.length, 0);
+    });
+
+    it('puts a scanned QR whose date is not a date in the pills like any other scan, leaving the date field alone', async () => {
+      mockRoute.params = { onBarScanned: `${VALID_MNEMONIC}|2024-13-45` };
+      const { getByTestId } = renderScreen();
+
+      assert.strictEqual(getByTestId('MnemonicWordInput13').props.value, '2024');
+      assert.strictEqual(getByTestId('RecoveryPhraseNote').props.children, loc.wallets.restore_unknown_words);
+      assert.strictEqual(getByTestId('BirthDateInput').props.value, '');
       await new Promise(resolve => setTimeout(resolve, 700));
       assert.strictEqual(addAndSaveWallet.mock.calls.length, 0);
       assert.strictEqual(mockPresentAlert.mock.calls.length, 0);
@@ -325,6 +404,20 @@ describe('unit - ImportWallet', () => {
 
       await waitFor(() => assert.strictEqual(getByTestId('MnemonicWordInput12').props.value, 'about'));
       assert.strictEqual(getByTestId('MnemonicWordInput1').props.value, 'abandon');
+    });
+
+    it('fills the birth date too when the clipboard holds a seed with a date', async () => {
+      mockClipboard.getImage = jest.fn().mockResolvedValue('');
+      mockClipboard.getString.mockResolvedValue(`${VALID_MNEMONIC}|2024-06-15`);
+      const { getByTestId } = renderScreen();
+
+      fireEvent.press(getByTestId('PasteFromClipboardButton'));
+
+      await waitFor(() => assert.strictEqual(getByTestId('MnemonicWordInput12').props.value, 'about'));
+      assert.strictEqual(getByTestId('BirthDateInput').props.value, '2024-06-15');
+      // Pasting fills the form; Restore is still the tap that imports.
+      await new Promise(resolve => setTimeout(resolve, 700));
+      assert.strictEqual(addAndSaveWallet.mock.calls.length, 0);
     });
   });
 });

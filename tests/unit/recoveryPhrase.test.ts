@@ -1,6 +1,15 @@
 import assert from 'assert';
 
-import { assessPhrase, emptyGrid, PhraseGrid, placeWords, visibleWords, withWord, wordStatuses } from '../../helpers/recoveryPhrase';
+import {
+  assessPhrase,
+  emptyGrid,
+  PhraseGrid,
+  placeWords,
+  splitSeedWithBirthDate,
+  visibleWords,
+  withWord,
+  wordStatuses,
+} from '../../helpers/recoveryPhrase';
 
 const phraseOf = (words: number, last: string) => [...Array(words - 1).fill('abandon'), last];
 const PHRASE_12 = phraseOf(12, 'about');
@@ -93,6 +102,41 @@ describe('helpers/recoveryPhrase', () => {
       const grid = fill(phraseOf(12, 'abandon'));
       assert.deepStrictEqual(assess(grid).note, { kind: 'invalid_phrase' });
       assert.strictEqual(assess(grid, 11).note, null);
+    });
+  });
+
+  describe('splitSeedWithBirthDate', () => {
+    const PHRASE_12_TEXT = PHRASE_12.join(' ');
+
+    it('splits a QR that carries its birth date next to the seed', () => {
+      assert.deepStrictEqual(splitSeedWithBirthDate(`${PHRASE_12_TEXT}|2026-11-30`), {
+        seedText: PHRASE_12_TEXT,
+        birthDate: '2026-11-30',
+      });
+      assert.deepStrictEqual(splitSeedWithBirthDate(`  ${PHRASE_12_TEXT} | 2024-02-29  `), {
+        seedText: PHRASE_12_TEXT,
+        birthDate: '2024-02-29',
+      });
+    });
+
+    it('keeps a SeedQR whole as the seed half, so it still decodes after the split', () => {
+      const seedQr = '0000'.repeat(11) + '0003';
+      assert.deepStrictEqual(splitSeedWithBirthDate(`${seedQr}|2026-11-30`), { seedText: seedQr, birthDate: '2026-11-30' });
+    });
+
+    it('leaves anything that is not this format to the phrase grid', () => {
+      assert.strictEqual(splitSeedWithBirthDate(PHRASE_12_TEXT), null);
+      assert.strictEqual(splitSeedWithBirthDate(`${PHRASE_12_TEXT}|`), null);
+      assert.strictEqual(splitSeedWithBirthDate('|2026-11-30'), null);
+      assert.strictEqual(splitSeedWithBirthDate(`${PHRASE_12_TEXT}|today`), null);
+      assert.strictEqual(splitSeedWithBirthDate(`${PHRASE_12_TEXT}|2026-3-5`), null);
+      assert.strictEqual(splitSeedWithBirthDate(`${PHRASE_12_TEXT}|2026-11-30|extra`), null);
+    });
+
+    it('insists on a real calendar date', () => {
+      assert.strictEqual(splitSeedWithBirthDate(`${PHRASE_12_TEXT}|2026-13-01`), null);
+      assert.strictEqual(splitSeedWithBirthDate(`${PHRASE_12_TEXT}|2026-11-31`), null);
+      assert.strictEqual(splitSeedWithBirthDate(`${PHRASE_12_TEXT}|2025-02-29`), null);
     });
   });
 });
