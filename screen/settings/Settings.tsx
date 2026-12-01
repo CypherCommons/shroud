@@ -19,6 +19,7 @@ import loc from '../../loc';
 import { getAppVersionLabel } from '../../helpers/appVersion';
 import { ClashFont } from '../../constants/fonts';
 import { IconProps } from '../../components/icons/types';
+import { useChat } from '../../helpers/chat/ChatProvider';
 
 type SettingsRoute = 'General' | 'Currency' | 'Contacts' | 'ChatSettings' | 'Security' | 'NetworkSettings' | 'About';
 
@@ -97,6 +98,8 @@ const Settings: React.FC = () => {
   const { colors } = useTheme();
   const navigation = useExtendedNavigation();
   const { wallets } = useStorage();
+  const { unavailable: chatUnavailable } = useChat();
+  const mainRows = chatUnavailable === 'network' ? MAIN_ROWS.filter(row => row.route !== 'ChatSettings') : MAIN_ROWS;
   const { deleteWallet, isPinPromptVisible, cancelPinPrompt, onPinCorrect } = useDeleteWallet();
   // Back while the PIN is asked for drops the delete and stays on Settings, like the recovery phrase screen.
   usePreventRemove(isPinPromptVisible, cancelPinPrompt);
@@ -113,7 +116,7 @@ const Settings: React.FC = () => {
       testID="SettingsScrollView"
     >
       <View style={cardStyle}>
-        {MAIN_ROWS.map((row, index) => (
+        {mainRows.map((row, index) => (
           <SettingsRow
             key={row.route}
             icon={<row.Icon color={colors[row.colorToken]} />}
@@ -121,7 +124,7 @@ const Settings: React.FC = () => {
             subtitle={row.subtitle}
             onPress={() => navigation.navigate(row.route)}
             testID={row.testID}
-            showSeparator={index < MAIN_ROWS.length - 1}
+            showSeparator={index < mainRows.length - 1}
           />
         ))}
       </View>

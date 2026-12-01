@@ -12,7 +12,7 @@ import { electrumChain } from './electrumChain';
 import { PaymentTracker } from './PaymentTracker';
 
 /** Why chat is not running, when it isn't. `undefined` means it is (or is starting). */
-export type ChatUnavailableReason = 'disabled' | 'tor-only' | 'no-wallet';
+export type ChatUnavailableReason = 'network' | 'disabled' | 'tor-only' | 'no-wallet';
 
 export interface ChatContextType {
   /** The live service, once started. Undefined while starting, disabled or unavailable. */
@@ -43,7 +43,7 @@ export const ChatContext = createContext<ChatContextType>(defaultValue);
 /**
  * Runs one ChatService for the active wallet once storage is unlocked. It stops, and starts again for
  * the new identity, when the wallet, decoy bucket or network changes; it stays off while chat is
- * disabled or Tor-only is on (React Native's WebSocket cannot go through SOCKS).
+ * disabled, Tor-only is on (React Native's WebSocket cannot go through SOCKS) or the wallet is not on signet.
  *
  * Chat does not stop when the app re-locks: AppLock is only an auth gate here (the seed stays in
  * memory), so stopping would just churn connections. It resumes on return to the foreground to
@@ -57,13 +57,9 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
   const wallet = walletsInitialized ? (wallets[0] as HDSilentPaymentsWallet | undefined) : undefined;
   const walletId = wallet?.getID();
   const networkId = wallet?.getNetworkConfig().id;
-  const unavailable: ChatUnavailableReason | undefined = !isChatEnabled
-    ? 'disabled'
-    : isTorOnly
-      ? 'tor-only'
-      : !wallet
-        ? 'no-wallet'
-        : undefined;
+  // Signet only: on any other network chat never starts, and every entry point to it stays hidden.
+  const unavailable: ChatUnavailableReason | undefined =
+    wallet && networkId !== 'signet' ? 'network' : !isChatEnabled ? 'disabled' : isTorOnly ? 'tor-only' : !wallet ? 'no-wallet' : undefined;
 
   const contactsRef = useRef<string[]>([]);
   const walletRef = useRef(wallet);
