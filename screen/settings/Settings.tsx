@@ -7,6 +7,7 @@ import PinPrompt from '../../components/PinPrompt';
 import GeneralIcon from '../../components/icons/GeneralIcon';
 import CurrencyIcon from '../../components/icons/CurrencyIcon';
 import ContactIcon from '../../components/icons/ContactIcon';
+import ChatIcon from '../../components/icons/ChatIcon';
 import SecurityIcon from '../../components/icons/SecurityIcon';
 import NetworkIcon from '../../components/icons/NetworkIcon';
 import AboutIcon from '../../components/icons/AboutIcon';
@@ -18,8 +19,9 @@ import loc from '../../loc';
 import { getAppVersionLabel } from '../../helpers/appVersion';
 import { ClashFont } from '../../constants/fonts';
 import { IconProps } from '../../components/icons/types';
+import { useChat } from '../../helpers/chat/ChatProvider';
 
-type SettingsRoute = 'General' | 'Currency' | 'Contacts' | 'Security' | 'NetworkSettings' | 'About';
+type SettingsRoute = 'General' | 'Currency' | 'Contacts' | 'ChatSettings' | 'Security' | 'NetworkSettings' | 'About';
 
 interface RowConfig {
   Icon: React.FC<IconProps>;
@@ -56,6 +58,14 @@ const MAIN_ROWS: RowConfig[] = [
     testID: 'ContactsButton',
   },
   {
+    Icon: ChatIcon,
+    colorToken: 'brandPrimary',
+    title: loc.chat.title,
+    subtitle: loc.chat.settings_subtitle,
+    route: 'ChatSettings',
+    testID: 'ChatSettingsButton',
+  },
+  {
     Icon: SecurityIcon,
     colorToken: 'statusError',
     title: loc.settings.security_title,
@@ -88,6 +98,8 @@ const Settings: React.FC = () => {
   const { colors } = useTheme();
   const navigation = useExtendedNavigation();
   const { wallets } = useStorage();
+  const { unavailable: chatUnavailable } = useChat();
+  const mainRows = chatUnavailable === 'network' ? MAIN_ROWS.filter(row => row.route !== 'ChatSettings') : MAIN_ROWS;
   const { deleteWallet, isPinPromptVisible, cancelPinPrompt, onPinCorrect } = useDeleteWallet();
   // Back while the PIN is asked for drops the delete and stays on Settings, like the recovery phrase screen.
   usePreventRemove(isPinPromptVisible, cancelPinPrompt);
@@ -104,7 +116,7 @@ const Settings: React.FC = () => {
       testID="SettingsScrollView"
     >
       <View style={cardStyle}>
-        {MAIN_ROWS.map((row, index) => (
+        {mainRows.map((row, index) => (
           <SettingsRow
             key={row.route}
             icon={<row.Icon color={colors[row.colorToken]} />}
@@ -112,7 +124,7 @@ const Settings: React.FC = () => {
             subtitle={row.subtitle}
             onPress={() => navigation.navigate(row.route)}
             testID={row.testID}
-            showSeparator={index < MAIN_ROWS.length - 1}
+            showSeparator={index < mainRows.length - 1}
           />
         ))}
       </View>
