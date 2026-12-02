@@ -276,6 +276,16 @@ describe('readContacts', () => {
     assert.deepStrictEqual(readContacts({ 'not-an-address': { name: 'Mallory', createdAt: 1000, colorIndex: 1 } }), {});
   });
 
+  // Regression: starting the app on mainnet used to drop every test-chain contact, and the next
+  // save made that permanent.
+  it("keeps another chain's contacts", () => {
+    const decoded = bech32m.decode(ADDR_A, 130);
+    const signetAddr = bech32m.encode('tsp', decoded.words, 130);
+    assert.deepStrictEqual(Object.keys(readContacts({ [signetAddr]: { name: 'Anmol Sharma', createdAt: 1000, colorIndex: 2 } })), [
+      signetAddr,
+    ]);
+  });
+
   it('keeps the first of two keys that normalize to the same address', () => {
     const out = readContacts({
       [ADDR_A]: { name: 'Anmol Sharma', createdAt: 1000, colorIndex: 2 },

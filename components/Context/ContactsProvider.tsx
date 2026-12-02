@@ -8,12 +8,14 @@ import {
   TContact,
   TContacts,
   getContact as getContactFrom,
+  isValidContactAddress,
   listContacts,
   removeContact,
   upsertContact,
   validateContact,
 } from '../../class/contacts';
 import { useStorage } from '../../hooks/context/useStorage';
+import { getNetwork } from '../../modules/network';
 
 const shroudApp = ShroudApp.getInstance();
 
@@ -31,7 +33,7 @@ export interface ContactsContextType {
 export const ContactsContext = createContext<ContactsContextType>(undefined);
 
 export const ContactsProvider = ({ children }: { children: React.ReactNode }) => {
-  const { saveToDisk, walletsInitialized } = useStorage();
+  const { saveToDisk, walletsInitialized, activeNetworkId } = useStorage();
   const [contacts, setContacts] = useState<TContacts>({});
 
   // walletsInitialized is the signal that loadFromDisk has finished populating the singleton.
@@ -66,7 +68,11 @@ export const ContactsProvider = ({ children }: { children: React.ReactNode }) =>
     setContacts(shroudApp.contacts);
   }, []);
 
-  const contactList = useMemo(() => listContacts(contacts), [contacts]);
+  // Storage holds every chain's contacts; only the active chain's are payable, so only those show.
+  const contactList = useMemo(() => {
+    const network = getNetwork(activeNetworkId);
+    return listContacts(contacts).filter(c => isValidContactAddress(c.address, network));
+  }, [contacts, activeNetworkId]);
 
   const getContact = useCallback((address: string) => getContactFrom(contacts, address), [contacts]);
 
