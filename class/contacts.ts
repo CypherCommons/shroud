@@ -1,5 +1,5 @@
 import { isSilentPaymentAddress } from '../helpers/silent-payments';
-import { getActiveNetwork } from '../modules/network';
+import { getActiveNetwork, getAllNetworks } from '../modules/network';
 
 export const MAX_CONTACT_NAME_LENGTH = 50;
 
@@ -45,10 +45,13 @@ export const normalizeAddress = (raw: string): string => raw.trim().toLowerCase(
  * Anything else would save, prefill the send screen and then quietly take the non-SP path. Check it
  * here rather than let the two layers disagree about what is payable.
  */
-export const isValidContactAddress = (addr: string): boolean => {
+export const isValidContactAddress = (addr: string, network = getActiveNetwork()): boolean => {
   const normalized = normalizeAddress(addr);
-  return isSilentPaymentAddress(normalized, getActiveNetwork().bitcoinjs);
+  return isSilentPaymentAddress(normalized, network.bitcoinjs);
 };
+
+/** Payable on some chain, not necessarily the active one. What storage keeps; the list filters by chain. */
+const isContactAddressOnAnyNetwork = (addr: string): boolean => getAllNetworks().some(network => isValidContactAddress(addr, network));
 
 export const getContact = (contacts: TContacts, address: string): TContact | undefined => contacts[normalizeAddress(address)];
 
@@ -128,9 +131,9 @@ export const searchContacts = (list: ContactListItem[], query: string): ContactL
  * have no such field, so a missing or malformed value reads as an empty map — that tolerance
  * is the whole migration path for existing installs.
  *
- * The key is the primary key and is validated like any other field: an entry the send flow could
- * not pay is dropped rather than shown as a live contact that upsertContact then refuses to
- * rename.
+ * The key is the primary key and is validated like any other field: an entry no chain could pay
+ * is dropped. It is checked against every chain, not just the active one — this runs on app start,
+ * and dropping the other chains' contacts here would erase them at the next save.
  */
 export const readContacts = (raw: unknown): TContacts => {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {};
@@ -141,7 +144,7 @@ export const readContacts = (raw: unknown): TContacts => {
     if (typeof record?.name !== 'string') continue;
 
     const normalized = normalizeAddress(address);
-    if (!isValidContactAddress(normalized)) {
+    if (!isContactAddressOnAnyNetwork(normalized)) {
       console.warn('dropping contact with unpayable address');
       continue;
     }
