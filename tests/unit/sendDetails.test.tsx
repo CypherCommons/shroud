@@ -245,6 +245,15 @@ describe('unit - SendDetails amount', () => {
 });
 
 describe('unit - SendDetails payment requests', () => {
+  it('opens the scanner from the address field, and offers it only while the field is empty', async () => {
+    await renderScreen();
+    fireEvent.press(screen.getByTestId('SendDetailsScanButton'));
+    expect(navigation.navigate).toHaveBeenCalledWith('ScanQRCode', { showFileImportButton: true });
+
+    fireEvent.changeText(screen.getByTestId('AddressInput'), SP_MAINNET);
+    expect(screen.queryByTestId('SendDetailsScanButton')).toBeNull();
+  });
+
   it('fills in a scanned silent payment request', async () => {
     await renderScreen();
     await scan(`bitcoin:${SP_MAINNET}?amount=0.0001&label=Coffee`);
