@@ -638,6 +638,7 @@ export class HDSilentPaymentsWallet extends HDTaprootWallet implements IScannabl
     return addedCount;
   }
 
+  /** Stop scanning and polling. Lasts until `allowScanning()`, not just for the current scan. */
   cancelScan(): void {
     this.cancelScanCallbackScan = true;
     // unblock any pending pause so the scan loop can exit cleanly
@@ -654,6 +655,11 @@ export class HDSilentPaymentsWallet extends HDTaprootWallet implements IScannabl
     // flag below; it must not tear down the shared indexer.
     this.stopPolling();
     this._emitScanState('idle', IDLE_SCAN_STATE);
+  }
+
+  /** Undo `cancelScan` so the wallet scans again. */
+  allowScanning(): void {
+    this.cancelScanCallbackScan = false;
   }
 
   isScanActive(): boolean {
@@ -721,12 +727,13 @@ export class HDSilentPaymentsWallet extends HDTaprootWallet implements IScannabl
       return this.activeScanPromise;
     }
 
-    this.cancelScanCallbackScan = false;
     this.activeScanPromise = this.performScan(onProgress, forceFullScan);
 
     try {
       const result = await this.activeScanPromise;
       await this.markSpentSilentPaymentUTXOs();
+      // Also when the scan had no new blocks, or a caught-up wallet never polls again.
+      if (!this.cancelScanCallbackScan) this.startPolling();
       return result;
     } finally {
       this.activeScanPromise = null;
@@ -843,10 +850,6 @@ export class HDSilentPaymentsWallet extends HDTaprootWallet implements IScannabl
       );
 
       this._emitScanState('idle', IDLE_SCAN_STATE);
-
-      if (this.lastScannedBlock >= latestHeight && !this.isPollingActive && !this.cancelScanCallbackScan) {
-        this.startPolling();
-      }
 
       return totalUTXOsAdded;
     } catch (error: any) {
