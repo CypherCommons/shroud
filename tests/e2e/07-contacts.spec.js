@@ -1,6 +1,6 @@
 import en from '../../loc/en.json';
 import { SP_MAINNET, SP_MAINNET_2 } from '../fixtures/addresses';
-import { expectToBeVisible, helperAddContact, helperCreateWallet, launchAppForE2E, scrollIntoView, waitForId } from './helperz';
+import { expectToBeVisible, helperAddContact, helperCreateWallet, launchAppForE2E, scanText, scrollIntoView, waitForId } from './helperz';
 
 const ADDR_A = SP_MAINNET;
 const ADDR_B = SP_MAINNET_2;
@@ -68,7 +68,7 @@ describe('Contacts', () => {
     await expect(element(by.id('NoTransactionsMessage'))).not.toExist();
   });
 
-  it('rejects an invalid address and accepts a valid one', async () => {
+  it('rejects an invalid address and accepts a scanned one', async () => {
     await element(by.id('ContactsEmptyAddButton')).tap();
     await waitFor(element(by.id('ContactNameInput')))
       .toBeVisible()
@@ -84,10 +84,24 @@ describe('Contacts', () => {
     await element(by.id('ContactSaveButton')).tap();
     await expect(element(by.id('ContactAddressInput'))).toBeVisible();
 
-    await element(by.id('ContactAddressInput')).replaceText(ADDR_A);
-    await waitFor(element(by.text(ADDRESS_VALID)))
-      .toBeVisible()
-      .withTimeout(5_000);
+    // Clearing the field offers the scanner again. A scanned payment request carries an amount
+    // too, and only its address is kept.
+    await element(by.id('ContactAddressInput')).replaceText('');
+    await device.disableSynchronization();
+    try {
+      await waitFor(element(by.id('ContactScanButton')))
+        .toBeVisible()
+        .withTimeout(5_000);
+      await element(by.id('ContactScanButton')).tap();
+      await scanText(`bitcoin:${ADDR_A}?amount=0.0001`);
+      await waitFor(element(by.text(ADDRESS_VALID)))
+        .toBeVisible()
+        .withTimeout(15_000);
+      await expect(element(by.id('ContactAddressInput'))).toHaveText(ADDR_A);
+      await expect(element(by.id('ContactNameInput'))).toHaveText('Anmol');
+    } finally {
+      await device.enableSynchronization();
+    }
   });
 
   it('adds the contact and shows it on the home tab', async () => {

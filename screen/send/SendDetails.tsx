@@ -28,21 +28,21 @@ import CoinsSelected from '../../components/CoinsSelected';
 import { DismissKeyboardInputAccessory } from '../../components/DismissKeyboardInputAccessory';
 import HeaderMenuButton from '../../components/HeaderMenuButton';
 import ChevronRightIcon from '../../components/icons/ChevronRightIcon';
-import ScanQRIcon from '../../components/icons/ScanQRIcon';
 import ContactIcon from '../../components/icons/ContactIcon';
 import ContactChip from '../../components/ContactChip';
 import ContactPickerSheet from '../../components/ContactPickerSheet';
 import PillSegmentedControl from '../../components/PillSegmentedControl';
 import SaveContactRow from '../../components/SaveContactRow';
 import { BottomModalHandle } from '../../components/BottomModal';
+import FieldScanButton from '../../components/FieldScanButton';
 import FieldTextInput, { FieldAddressInput } from '../../components/FieldTextInput';
 import LabeledField from '../../components/LabeledField';
 import SafeArea from '../../components/SafeArea';
 import { KEYBOARD_BOTTOM_OFFSET } from '../../components/SafeAreaScrollView';
-import { shadowSm, useTheme } from '../../components/themes';
+import { useTheme } from '../../components/themes';
 import { Action } from '../../components/types';
 import { ClashFont } from '../../constants/fonts';
-import { scanErrorMessage } from '../../helpers/scanErrorMessage';
+import { paymentRequestFromScan } from '../../helpers/paymentRequestFromScan';
 import { amountFieldText, FiatDraft, feeSpeedTierForRate, isAmountEmpty, sanitizeAmountInput } from '../../helpers/send/format';
 import { useStorage } from '../../hooks/context/useStorage';
 import { useContacts } from '../../hooks/context/useContacts';
@@ -457,20 +457,10 @@ const SendDetails = () => {
 
     return change;
   };
-  // Sorts a scanned code the way the home scanner does, so both say the same thing about it.
   const processAddressData = useCallback(
     (data: string) => {
-      const destination = DeeplinkSchemaMatch.destinationFor(data);
-      if (!('send' in destination)) {
-        presentAlert({
-          title: loc.errors.error,
-          // a setelectrumserver link is only acted on from home
-          message: scanErrorMessage('error' in destination ? destination.error : 'unrecognized'),
-          hapticFeedback: HapticFeedbackTypes.NotificationError,
-        });
-        return;
-      }
-      applyPaymentRequest(DeeplinkSchemaMatch.decodeBitcoinUri(destination.send));
+      const request = paymentRequestFromScan(data);
+      if (request) applyPaymentRequest(request);
     },
     [applyPaymentRequest],
   );
@@ -799,7 +789,7 @@ const SendDetails = () => {
     },
     // Opaque, since the bar covers the scroll view while it rides the keyboard.
     bottom: { backgroundColor: colors.background },
-    scanBtn: { backgroundColor: colors.background },
+    contactBtn: { backgroundColor: colors.background },
     feeSummary: { borderColor: colors.accentSubtle, backgroundColor: colors.surfaceSubtle },
     feeSummaryDisabled: { borderColor: colors.borderDefault, backgroundColor: colors.surfaceBrandSubtle },
     feeSummaryLabel: { color: colors.textMuted },
@@ -870,15 +860,13 @@ const SendDetails = () => {
                 trailing={
                   !recipient?.address ? (
                     <View style={styles.addressActions}>
-                      <Pressable accessibilityRole="button" onPress={navigateToQRCodeScanner} style={[styles.scanBtn, stylesHook.scanBtn]}>
-                        <ScanQRIcon color={colors.brandPrimary} size={20} />
-                      </Pressable>
+                      <FieldScanButton onPress={navigateToQRCodeScanner} testID="SendDetailsScanButton" />
                       {/* Nothing to pick from means the button can only open an empty sheet. */}
                       {contactList.length > 0 && (
                         <Pressable
                           accessibilityRole="button"
                           onPress={onContactsPressed}
-                          style={[styles.contactBtn, stylesHook.scanBtn]}
+                          style={[styles.contactBtn, stylesHook.contactBtn]}
                           testID="SendDetailsContactsButton"
                           accessibilityLabel={loc.contacts.header}
                         >
@@ -1013,14 +1001,6 @@ const styles = StyleSheet.create({
   },
   fieldsPair: {
     gap: 12,
-  },
-  scanBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...shadowSm,
   },
   feeSummary: {
     flexDirection: 'row',

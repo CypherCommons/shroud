@@ -1,5 +1,5 @@
-import React, { useLayoutEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { Keyboard, StyleSheet, Text, View } from 'react-native';
 import { RouteProp, StackActions, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -7,6 +7,7 @@ import { ContactError, MAX_CONTACT_NAME_LENGTH, normalizeAddress, randomContactC
 import ActionButton from '../../components/ActionButton';
 import presentAlert from '../../components/Alert';
 import ContactAvatar from '../../components/ContactAvatar';
+import FieldScanButton from '../../components/FieldScanButton';
 import FieldTextInput, { FieldAddressInput } from '../../components/FieldTextInput';
 import LabeledField from '../../components/LabeledField';
 import SafeAreaScrollView from '../../components/SafeAreaScrollView';
@@ -16,6 +17,8 @@ import CloseIcon from '../../components/icons/CloseIcon';
 import SaveIcon from '../../components/icons/SaveIcon';
 import ContactIcon from '../../components/icons/ContactIcon';
 import { ClashFont } from '../../constants/fonts';
+import { paymentRequestFromScan } from '../../helpers/paymentRequestFromScan';
+import { scanQrHelper } from '../../helpers/scan-qr';
 import { useContacts } from '../../hooks/context/useContacts';
 import { useExtendedNavigation } from '../../hooks/useExtendedNavigation';
 import loc from '../../loc';
@@ -54,6 +57,17 @@ const ContactEdit: React.FC = () => {
   useLayoutEffect(() => {
     navigation.setOptions({ title: params.mode === 'edit' ? loc.contacts.edit_header : loc.contacts.add_header });
   }, [navigation, params.mode]);
+
+  // A payment request can carry an amount and a note as well, but a contact only keeps who it pays.
+  const onScanned = useCallback((data: string) => {
+    const request = paymentRequestFromScan(data);
+    if (request) setAddress(request.address);
+  }, []);
+
+  const onScanPressed = useCallback(() => {
+    Keyboard.dismiss();
+    scanQrHelper().then(onScanned);
+  }, [onScanned]);
 
   const errors = useMemo(() => validate({ name, address, editingAddress }), [validate, name, address, editingAddress]);
   const message = errorMessage(errors);
@@ -112,8 +126,13 @@ const ContactEdit: React.FC = () => {
 
         {/* The verdict tracks the field more closely than the field tracks its label. */}
         <View style={styles.addressBlock}>
-          {/* Tinting on entry is how the send screen's address field behaves too. */}
-          <LabeledField label={loc.contacts.label_address} tinted={address.length > 0}>
+          {/* Tinting on entry, and offering the scanner only while the field is empty, both follow
+              the send screen's address field. */}
+          <LabeledField
+            label={loc.contacts.label_address}
+            tinted={address.length > 0}
+            trailing={address.length === 0 ? <FieldScanButton onPress={onScanPressed} testID="ContactScanButton" /> : undefined}
+          >
             <FieldAddressInput
               placeholder={loc.contacts.address_placeholder}
               value={address}
