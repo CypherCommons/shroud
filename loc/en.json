@@ -71,9 +71,6 @@
         "title": "Plausible Deniability"
     },
     "pleasebackup": {
-        "ask": "Have you saved your wallet’s backup phrase? This backup phrase is required to access your funds in case you lose this device. Without the backup phrase, your funds will be permanently lost.",
-        "ask_no": "No, I have not.",
-        "ask_yes": "Yes, I have.",
         "text": "Write these 12 words down in order. You'll need them to restore your wallet.",
         "title": "Your recovery phrase",
         "heading": "Verify your phrase",
@@ -116,9 +113,6 @@
         "verify_complete": "Nice — you're all set!",
         "intro_title": "Back up your wallet",
         "intro_subtitle": "Next you'll see a 12-word recovery phrase — the only way to restore Shroud if you lose this device. Save it before you continue.",
-        "skip_title": "Skip backup?",
-        "skip_message": "Without your recovery phrase, your funds will be permanently lost if you lose this device. You can back up later from Settings, but this wallet will be unprotected until you do.",
-        "skip_confirm": "Skip Anyway",
         "tip_paper_bold": "Write it on paper.",
         "tip_paper_body": " Don't store it in photos, notes, or the cloud.",
         "tip_offline_bold": "Keep it offline",
@@ -369,6 +363,8 @@
         "security_hide_balance": "Hide balance on home",
         "security_hide_balance_subtitle": "Hides your balance and transaction amounts each time you open Shroud. Tap the eye on the home screen to show them until you leave the app.",
         "security_view_recovery_phrase": "View recovery phrase",
+        "security_backup_recovery_phrase": "Back up recovery phrase",
+        "security_not_backed_up": "Not backed up",
         "security_recovery_phrase_body_title": "Your recovery phrase",
         "security_recovery_phrase_body_subtitle": "Write these {count} words down in order. You'll need them to restore your wallet.",
         "security_recovery_phrase_warning": "Never share your recovery phrase. Anyone with these words can steal your funds",
@@ -684,5 +680,15 @@
         "error_subtitle": "Shroud couldn't download the update. Check your connection and try again, or keep using this version for now.",
         "try_again": "Try again",
         "continue_current": "Continue on current version"
+    },
+    "backup_reminder": {
+        "banner_gentle_title": "Back up your wallet",
+        "banner_gentle_subtitle": "Save your 12-word recovery phrase",
+        "banner_urgent_title": "Back up now to protect your funds",
+        "banner_urgent_subtitle": "Save your recovery phrase to avoid losing bitcoin",
+        "urgent_dialog_title": "Back up your wallet now",
+        "urgent_dialog_message": "Your wallet now holds bitcoin without a saved recovery phrase. If you lose this device, your funds cannot be recovered.",
+        "urgent_dialog_action": "Back Up Now",
+        "urgent_dialog_later": "Remind Me Later"
     }
 }

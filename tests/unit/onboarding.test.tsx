@@ -51,6 +51,7 @@ describe('unit - Onboarding', () => {
   let deleteWallet: jest.Mock;
   let saveToDisk: jest.Mock;
   let switchNetwork: jest.Mock;
+  let navigate: jest.Mock;
   let navigateToWalletsList: jest.Mock;
   let getLatestBlockHeight: jest.Mock;
 
@@ -85,9 +86,10 @@ describe('unit - Onboarding', () => {
     deleteWallet = jest.fn();
     saveToDisk = jest.fn().mockResolvedValue(undefined);
     switchNetwork = jest.fn().mockResolvedValue(undefined);
+    navigate = jest.fn();
     navigateToWalletsList = jest.fn();
     getLatestBlockHeight = jest.fn().mockResolvedValue({ height: TIP });
-    mockUseExtendedNavigation.mockReturnValue({ navigate: jest.fn(), navigateToWalletsList });
+    mockUseExtendedNavigation.mockReturnValue({ navigate, navigateToWalletsList });
     mockGetDefaultIndexer.mockReturnValue({ getLatestBlockHeight });
   });
 
@@ -172,6 +174,44 @@ describe('unit - Onboarding', () => {
       expect(deleteWallet).toHaveBeenCalledWith(addedWallet());
       expect(mockPresentAlert).toHaveBeenLastCalledWith(expect.objectContaining({ title: loc.errors.error, message: 'disk full' }));
       expect(navigateToWalletsList).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('one-tap wallet creation', () => {
+    it('creates an unbacked-up wallet and goes straight to the home screen', async () => {
+      mockStorage(undefined);
+      const screen = renderScreen();
+
+      await act(async () => fireEvent.press(screen.getByTestId('CreateWallet')));
+      await waitFor(() => expect(navigateToWalletsList).toHaveBeenCalledTimes(1));
+
+      const wallet = addedWallet();
+      expect(wallet.getUserHasSavedExport()).toBe(false);
+      expect(wallet.getEffectiveBirthHeight()).toBe(TIP);
+      expect(saveToDisk).toHaveBeenCalledTimes(1);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('ignores rapid double-taps while wallet creation is in flight', async () => {
+      let resolveHeight!: (value: { height: number }) => void;
+      getLatestBlockHeight.mockReturnValue(
+        new Promise<{ height: number }>(resolve => {
+          resolveHeight = resolve;
+        }),
+      );
+      mockStorage(undefined);
+      const screen = renderScreen();
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('CreateWallet'));
+        fireEvent.press(screen.getByTestId('CreateWallet'));
+      });
+
+      await act(async () => resolveHeight({ height: TIP }));
+      await waitFor(() => expect(navigateToWalletsList).toHaveBeenCalledTimes(1));
+
+      expect(addWallet).toHaveBeenCalledTimes(1);
+      expect(mockPresentAlert).not.toHaveBeenCalled();
     });
   });
 });

@@ -2,9 +2,11 @@ import { DrawerContentScrollView, DrawerContentComponentProps } from '@react-nav
 import React, { memo, useCallback, useMemo } from 'react';
 import { InteractionManager, StyleSheet, ViewStyle } from 'react-native';
 import { TWallet } from '../../class/wallets/types';
+import BackupReminderBanner from '../../components/BackupReminderBanner';
 import { Header } from '../../components/Header';
 import { useTheme } from '../../components/themes';
 import { WalletCarouselItem } from '../../components/WalletsCarousel';
+import { getBackupReminderUrgency, getWalletBackupExposureSats } from '../../helpers/backupReminder';
 import loc from '../../loc';
 import { useStorage } from '../../hooks/context/useStorage';
 
@@ -36,6 +38,16 @@ const DrawerList: React.FC<DrawerContentComponentProps> = memo((props: DrawerCon
   );
 
   const wallet = wallets[0];
+  const backupUrgency = wallet ? getBackupReminderUrgency(wallet.getUserHasSavedExport(), getWalletBackupExposureSats(wallet)) : 'none';
+
+  const openBackup = useCallback(() => {
+    if (!wallet) return;
+    drawerNavigation.closeDrawer();
+    drawerNavigation.navigate('AddWalletRoot', {
+      screen: 'PleaseBackup',
+      params: { walletID: wallet.getID() },
+    });
+  }, [drawerNavigation, wallet]);
 
   return (
     <DrawerContentScrollView
@@ -49,8 +61,16 @@ const DrawerList: React.FC<DrawerContentComponentProps> = memo((props: DrawerCon
     >
       <Header leftText={loc.wallets.list_title} />
       {wallet && <WalletCarouselItem item={wallet} onPress={handleClick} horizontal={false} />}
+      {backupUrgency !== 'none' && <BackupReminderBanner urgency={backupUrgency} onPress={openBackup} style={styles.backupBanner} />}
     </DrawerContentScrollView>
   );
+});
+
+const styles = StyleSheet.create({
+  backupBanner: {
+    marginHorizontal: 16,
+    marginTop: 12,
+  },
 });
 
 export default DrawerList;

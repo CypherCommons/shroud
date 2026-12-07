@@ -1,4 +1,4 @@
-import { dismissBackupReminderIfPresent, helperCreateWallet, launchAppForE2E, scrollIntoView } from './helperz';
+import { helperCreateWallet, launchAppForE2E, scrollIntoView } from './helperz';
 
 describe('Receive', () => {
   beforeAll(async () => {
@@ -8,7 +8,6 @@ describe('Receive', () => {
 
   it('navigates from home to the Receive screen', async () => {
     await element(by.id('HomeScreenReceiveButton')).tap();
-    await dismissBackupReminderIfPresent();
     await waitFor(element(by.id('ReceiveDetailsScrollView')))
       .toBeVisible()
       .withTimeout(15_000);

@@ -1,6 +1,8 @@
 import { RouteProp, useFocusEffect, useRoute } from '@react-navigation/native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  AppState,
   BackHandler,
   Modal,
   Platform,
@@ -8,7 +10,6 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
-  TouchableWithoutFeedback,
   View,
   InteractionManager,
 } from 'react-native';
@@ -17,11 +18,14 @@ import { useSettings } from '../../hooks/context/useSettings';
 import { useStorage } from '../../hooks/context/useStorage';
 import { useScreenProtect } from '../../hooks/useScreenProtect';
 import { useExtendedNavigation } from '../../hooks/useExtendedNavigation.ts';
+import { useProtectedAction } from '../../hooks/useProtectedAction';
 import { AddWalletStackParamList } from '../../navigation/AddWalletStack';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import loc from '../../loc';
 import presentAlert from '../../components/Alert';
 import SeedVerification from '../../components/SeedVerification';
+import PinPrompt from '../../components/PinPrompt';
+import HeaderBackButton from '../../components/HeaderBackButton';
 import { isE2E } from '../../helpers/e2e';
 import { useTheme } from '../../components/themes';
 import { ClashFont } from '../../constants/fonts';
@@ -52,28 +56,27 @@ const BACKUP_TIPS = [
   { Icon: NoShareIcon, bold: loc.pleasebackup.tip_share_bold, body: loc.pleasebackup.tip_share_body },
 ];
 
-const SKIP_VERIFY_TAP_THRESHOLD = 5;
-
 // Android's blur reads much stronger than iOS per unit (different underlying implementations).
 const GRID_BLUR_AMOUNT = Platform.select({ android: 8, default: 20 });
 
 const PleaseBackup: React.FC = () => {
-  const { wallets } = useStorage();
+  const { wallets, markWalletBackedUp } = useStorage();
   const { walletID } = useRoute<RouteProps>().params;
-  const wallet = wallets.find(w => w.getID() === walletID)!;
-  const seedPhrase = wallet.getSecret();
+  const wallet = wallets.find(w => w.getID() === walletID);
+  const seedPhrase = wallet ? wallet.getSecret() : '';
   // Stable identity: SeedVerification re-shuffles whenever its `seed` prop identity changes, so a
   // fresh array on every PleaseBackup render (a wallets/settings/theme update while VERIFY is on
   // screen) would silently reshuffle mid-verification and desync the selection state from it.
-  const seedWords = useMemo(() => seedPhrase.split(' '), [seedPhrase]);
+  const seedWords = useMemo(() => (seedPhrase ? seedPhrase.split(' ') : []), [seedPhrase]);
   const navigation = useExtendedNavigation();
   const { colors } = useTheme();
   const { isScreenCaptureAllowed } = useSettings();
   const { enableScreenProtect, disableScreenProtect } = useScreenProtect();
-  const [currentStep, setCurrentStep] = useState<BackupStep>(isE2E() ? BackupStep.SHOW_SEED : BackupStep.INTRO);
+  const { runProtected, isAuthenticating, isPinPromptVisible, cancelPinPrompt, onPinCorrect } = useProtectedAction();
+  const [currentStep, setCurrentStep] = useState<BackupStep>(BackupStep.INTRO);
   const [isRevealed, setIsRevealed] = useState(false);
   const [hasConfirmedWritten, setHasConfirmedWritten] = useState(false);
-  const [skipVerifyTaps, setSkipVerifyTaps] = useState(0);
+  const isCompletingRef = useRef(false);
 
   // BlurView's Android capture root is the whole Activity content view, not its own bounds
   // (hardcoded natively, not a prop) — rendered as a position-matched sibling overlay to keep the
@@ -126,60 +129,74 @@ const PleaseBackup: React.FC = () => {
         indexBorder: colors.borderDefault,
       };
 
-  const handleVerifyComplete = useCallback(() => {
-    InteractionManager.runAfterInteractions(() => {
+  const exitBackup = useCallback(() => {
+    if (navigation.canGoBack()) {
+      navigation.goBack();
+    } else {
       navigation.navigateToWalletsList();
-    });
-    return true;
+    }
   }, [navigation]);
 
-  useEffect(() => {
-    if (skipVerifyTaps >= SKIP_VERIFY_TAP_THRESHOLD) handleVerifyComplete();
-  }, [skipVerifyTaps, handleVerifyComplete]);
+  const handleVerifyComplete = useCallback(async () => {
+    if (!wallet || isCompletingRef.current) return;
+    isCompletingRef.current = true;
+    try {
+      await markWalletBackedUp(wallet.getID());
+      InteractionManager.runAfterInteractions(() => {
+        exitBackup();
+      });
+    } catch (error: any) {
+      isCompletingRef.current = false;
+      presentAlert({
+        title: loc.errors.error,
+        message: error?.message ?? String(error),
+      });
+    }
+  }, [wallet, markWalletBackedUp, exitBackup]);
 
   const handleProceedToVerification = () => {
     setCurrentStep(BackupStep.VERIFY);
   };
 
-  const handleBackToSeed = () => {
+  const handleBackToSeed = useCallback(() => {
     setCurrentStep(BackupStep.SHOW_SEED);
-  };
-
-  // The intro step is the only step with a working way off this screen (hardware back and swipe
-  // are blocked below, specifically so a freshly-created, unbacked-up wallet can't be walked away
-  // from by accident) — so leaving from here has to be a deliberate choice, not a bare goBack().
-  const handleSkipBackup = () => {
-    presentAlert({
-      title: loc.pleasebackup.skip_title,
-      message: loc.pleasebackup.skip_message,
-      buttons: [
-        { text: loc._.cancel, style: 'cancel' },
-        { text: loc.pleasebackup.skip_confirm, style: 'destructive', onPress: () => navigation.goBack() },
-      ],
-      options: { cancelable: false },
-    });
-  };
+  }, []);
 
   // Re-arms the "make sure no one is watching" gate: without this, leaving and returning to this
   // step shows the seed already revealed and the checkbox already checked from last time.
-  const handleBackToIntro = () => {
+  const handleBackToIntro = useCallback(() => {
     setCurrentStep(BackupStep.INTRO);
     setIsRevealed(false);
     setHasConfirmedWritten(false);
-  };
+  }, []);
+
+  const handleReveal = useCallback(() => {
+    runProtected(() => setIsRevealed(true));
+  }, [runProtected]);
+
+  // Re-hide on backgrounding so revealed words never linger into the app-switcher snapshot.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', nextState => {
+      if (nextState !== 'active') setIsRevealed(false);
+    });
+    return () => subscription.remove();
+  }, []);
 
   // Detox resolves element(by.id(...)) against the currently focused window only. Wrapping this
   // in a real Modal (below) — necessary in production to keep BlurView from capturing it — makes
-  // the Modal's Dialog take window focus, which makes everything in the main window (including
-  // PleaseBackupScrollView and SkipVerifyBackdoor) unreachable to e2e tests. No current e2e spec
-  // exercises this reveal interaction directly (all bypass via SkipVerifyBackdoor), so rendering
-  // it as a plain sibling under isE2E() costs no real coverage.
+  // the Modal's Dialog take window focus, which makes everything in the main window unreachable to
+  // e2e tests. Rendering it as a plain sibling under isE2E() keeps the reveal testable.
   const revealContent = revealLayout && (
     <View style={styles.modalRoot} pointerEvents="box-none">
       <TouchableOpacity style={[styles.backButtonGhost, backButtonLayout]} onPress={handleBackToIntro} testID="RevealBackButtonGhost" />
-      <TouchableOpacity style={[styles.revealOverlay, revealLayout]} onPress={() => setIsRevealed(true)} testID="RevealSeedPhrase">
+      <TouchableOpacity
+        style={[styles.revealOverlay, revealLayout]}
+        onPress={handleReveal}
+        disabled={isAuthenticating}
+        testID="RevealSeedPhrase"
+      >
         <View style={[styles.revealCircle, { backgroundColor: colors.revealCircleBackground }]}>
-          <RevealEyeIcon size={64} color={colors.white} />
+          {isAuthenticating ? <ActivityIndicator color={colors.white} /> : <RevealEyeIcon size={64} color={colors.white} />}
         </View>
         <Text style={[styles.revealTitle, { color: colors.textPrimary }]}>{loc.pleasebackup.tap_to_reveal}</Text>
         <Text style={[styles.revealCaption, { color: colors.textMuted }]}>{loc.pleasebackup.tap_to_reveal_caption}</Text>
@@ -188,12 +205,23 @@ const PleaseBackup: React.FC = () => {
   );
 
   useEffect(() => {
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => true);
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (isPinPromptVisible) {
+        cancelPinPrompt();
+      } else if (currentStep === BackupStep.VERIFY) {
+        handleBackToSeed();
+      } else if (currentStep === BackupStep.SHOW_SEED) {
+        handleBackToIntro();
+      } else {
+        exitBackup();
+      }
+      return true;
+    });
 
     return () => {
       subscription.remove();
     };
-  }, []);
+  }, [isPinPromptVisible, cancelPinPrompt, currentStep, handleBackToSeed, handleBackToIntro, exitBackup]);
 
   useFocusEffect(
     useCallback(() => {
@@ -204,12 +232,25 @@ const PleaseBackup: React.FC = () => {
     }, [disableScreenProtect, enableScreenProtect, isScreenCaptureAllowed]),
   );
 
+  if (!wallet) return null;
+
+  if (isPinPromptVisible) {
+    return (
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
+        <View style={styles.pinHeaderRow}>
+          <HeaderBackButton onPress={cancelPinPrompt} color={colors.textPrimary} testID="BackupPinBackButton" />
+        </View>
+        <PinPrompt subtitle={loc.settings.security_recovery_phrase_pin_subtitle} onSuccess={onPinCorrect} />
+      </SafeAreaView>
+    );
+  }
+
   return (
     <>
       <SafeAreaView style={styles.safeArea}>
         {currentStep === BackupStep.INTRO && (
           <View style={styles.stepRoot}>
-            <BackupStepHeader onBack={handleSkipBackup} filledSteps={1} totalSteps={3} testID="BackupIntroBackButton" />
+            <BackupStepHeader onBack={exitBackup} filledSteps={1} totalSteps={3} testID="BackupIntroBackButton" />
 
             <ScrollView contentContainerStyle={styles.introScrollContent}>
               <View style={[styles.iconBadge, { backgroundColor: colors.surfaceSubtle, borderColor: colors.accentSubtle }]}>
@@ -352,17 +393,6 @@ const PleaseBackup: React.FC = () => {
                 style={styles.footerButton}
               />
             </View>
-
-            {isE2E() && (
-              <TouchableWithoutFeedback
-                onPress={() => setSkipVerifyTaps(c => c + 1)}
-                accessible={false}
-                importantForAccessibility="no-hide-descendants"
-                testID="SkipVerifyBackdoor"
-              >
-                <View style={styles.skipVerifyBackdoor} />
-              </TouchableWithoutFeedback>
-            )}
           </View>
         )}
 
@@ -380,6 +410,12 @@ const styles = StyleSheet.create({
   },
   stepRoot: {
     flex: 1,
+  },
+  pinHeaderRow: {
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 4,
+    alignItems: 'flex-start',
   },
   footer: {
     paddingHorizontal: 24,
@@ -538,12 +574,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   checkboxText: { flex: 1, fontFamily: ClashFont.regular, fontSize: 15, lineHeight: 22.5 },
-  skipVerifyBackdoor: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    opacity: 0,
-  },
 });
 
 export default PleaseBackup;
