@@ -14,6 +14,7 @@ import { type ScanStateInfo, IDLE_SCAN_STATE, isScannable } from '../../helpers/
 import { getActiveNetworkId, type NetworkId } from '../../modules/network';
 import { assertNetworkSwitchable, rollbackNetworkSwitch, switchNetworkBackends } from '../../modules/networkPreference';
 import { clearPin } from '../../helpers/pinLock';
+import { clearUrgentBackupPromptSnooze, resetUrgentBackupPromptSnooze } from '../../helpers/backupReminder';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { wipeAllChatStorage } from '../../helpers/chat/storage';
 
@@ -25,7 +26,7 @@ const _lastTimeTriedToRefetchWallet: { [walletID: string]: number } = {};
 interface StorageContextType {
   wallets: TWallet[];
   txMetadata: TTXMetadata;
-  saveToDisk: (force?: boolean) => Promise<void>;
+  saveToDisk: (force?: boolean, options?: { throwOnError?: boolean }) => Promise<void>;
   selectedWalletID: () => string | undefined; // Change from string|undefined to a function
   addWallet: (wallet: TWallet) => boolean;
   deleteWallet: (wallet: TWallet) => void;
@@ -55,6 +56,8 @@ interface StorageContextType {
   getItem: typeof shroudApp.getItem;
   setItem: typeof shroudApp.setItem;
   handleWalletDeletion: (walletID: string) => Promise<boolean>;
+  /** Marks a wallet (and any other-chain wallet sharing its phrase) as backed up and persists to disk. */
+  markWalletBackedUp: (walletID: string) => Promise<void>;
   scanState: ScanStateInfo;
   activeNetworkId: NetworkId;
   switchNetwork: (next: NetworkId) => Promise<void>;
@@ -161,16 +164,23 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
   };
 
   const saveToDisk = useCallback(
-    async (force: boolean = false) => {
+    async (force: boolean = false, options?: { throwOnError?: boolean }) => {
       if (!force && shroudApp.getWallets().length === 0) {
         console.debug('Not saving empty wallets array');
         return;
       }
-      await InteractionManager.runAfterInteractions(async () => {
-        shroudApp.tx_metadata = txMetadata.current;
-        await shroudApp.saveToDisk();
-        const w: TWallet[] = [...shroudApp.getWallets()];
-        setWallets(w);
+      // InteractionManager.runAfterInteractions ignores the promise returned by a plain async
+      // callback (resolving as soon as the callback starts), so bridge the async save explicitly
+      // so callers actually wait for disk persistence and receive write errors when throwOnError is set.
+      await new Promise<void>((resolve, reject) => {
+        InteractionManager.runAfterInteractions(() => {
+          (async () => {
+            shroudApp.tx_metadata = txMetadata.current;
+            await shroudApp.saveToDisk(options);
+            const w: TWallet[] = [...shroudApp.getWallets()];
+            setWallets(w);
+          })().then(resolve, reject);
+        });
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -232,6 +242,7 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
     if ('clearCache' in wallet && typeof wallet.clearCache === 'function') wallet.clearCache();
 
     shroudApp.deleteWallet(wallet);
+    clearUrgentBackupPromptSnooze(wallet.getID());
     setWallets([...shroudApp.getWallets()]);
     setScanState(IDLE_SCAN_STATE);
   }, []);
@@ -304,6 +315,7 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
     // Chat keeps its own encrypted records beside the wallet's; a device wipe takes them too.
     await wipeAllChatStorage(AsyncStorage).catch(e => console.warn('could not wipe chat storage', e));
     await clearPin();
+    resetUrgentBackupPromptSnooze();
     setWallets([]);
   }, []);
 
@@ -546,6 +558,34 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
     [wallets, addWallet, saveToDisk],
   );
 
+  const markWalletBackedUp = useCallback(
+    async (walletID: string) => {
+      const allWallets = shroudApp.getAllWalletsAcrossNetworks();
+      const target = allWallets.find(w => w.getID() === walletID);
+      if (!target) return;
+
+      // One phrase can back wallets on multiple chains (see OnboardingScreen's reuse flow), so
+      // verifying it once clears the backup prompt on every chain sharing the same phrase.
+      const secret = target.getSecret();
+      const passphrase = target.getPassphrase();
+      const matched = allWallets.filter(
+        w => w.getID() === walletID || (w.getSecret() === secret && w.getPassphrase() === passphrase),
+      );
+      const previousStates = matched.map(w => ({ wallet: w, saved: w.getUserHasSavedExport() }));
+      matched.forEach(w => w.setUserHasSavedExport(true));
+
+      try {
+        await saveToDisk(true, { throwOnError: true });
+      } catch (error) {
+        previousStates.forEach(({ wallet: w, saved }) => w.setUserHasSavedExport(saved));
+        throw error;
+      }
+
+      matched.forEach(w => clearUrgentBackupPromptSnooze(w.getID()));
+    },
+    [saveToDisk],
+  );
+
   const value: StorageContextType = useMemo(
     () => ({
       wallets,
@@ -579,6 +619,7 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
       walletTransactionUpdateStatus,
       setWalletTransactionUpdateStatus,
       handleWalletDeletion,
+      markWalletBackedUp,
       scanState,
       activeNetworkId,
       switchNetwork,
@@ -600,6 +641,7 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
       wipeDevice,
       walletTransactionUpdateStatus,
       handleWalletDeletion,
+      markWalletBackedUp,
       scanState,
       activeNetworkId,
       switchNetwork,

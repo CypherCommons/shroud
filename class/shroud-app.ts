@@ -596,12 +596,12 @@ export class ShroudApp {
    *
    * @returns {Promise} Result of storage save
    */
-  async saveToDisk(): Promise<void> {
+  async saveToDisk(options?: { throwOnError?: boolean }): Promise<void> {
     if (savingInProgress) {
       console.warn('saveToDisk is in progress');
       if (++savingInProgress > 10) presentAlert({ message: loc.errors.save_stuck }); // should never happen
       await new Promise(resolve => setTimeout(resolve, 1000 * savingInProgress)); // sleep
-      return this.saveToDisk();
+      return this.saveToDisk(options);
     }
     savingInProgress = 1;
 
@@ -669,12 +669,16 @@ export class ShroudApp {
       this.saveToRealmKeyValue(realmkeyValue, ShroudApp.FLAG_ENCRYPTED, this.cachedPassword ? '1' : '');
       realmkeyValue.close();
     } catch (error: any) {
-      console.error('save to disk exception:', error.message);
-      presentAlert({ message: loc.formatString(loc.errors.save_failed, { message: error.message }) });
-      if (error.message.includes('Realm file decryption failed')) {
+      const message = error?.message ?? String(error);
+      console.error('save to disk exception:', message);
+      if (message.includes('Realm file decryption failed')) {
         console.warn('purging realm key-value database file');
         this.purgeRealmKeyValueFile();
       }
+      if (options?.throwOnError) {
+        throw error;
+      }
+      presentAlert({ message: loc.formatString(loc.errors.save_failed, { message }) });
     } finally {
       savingInProgress = 0;
     }

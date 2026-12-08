@@ -1,7 +1,14 @@
 import React, { useCallback, useEffect, useReducer, useRef, useMemo, useState } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import useAppState from '../../hooks/useAppState';
+import BackupReminderBanner from '../../components/BackupReminderBanner';
 import ScanProgressBar from '../../components/ScanProgressBar';
+import {
+  getBackupReminderUrgency,
+  getWalletBackupExposureSats,
+  shouldPromptUrgentBackup,
+  snoozeUrgentBackupPrompt,
+} from '../../helpers/backupReminder';
 import { useScanActions, useScannableWallet } from '../../hooks/useScannableWallet';
 import { Animated, InteractionManager, SectionList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import A from '../../modules/analytics';
@@ -139,6 +146,7 @@ const WalletsList: React.FC = () => {
   const wasAutoPausedRef = useRef(false);
   const { colors } = useTheme();
   const navigation = useExtendedNavigation<NavigationProps>();
+  const isFocused = useIsFocused();
   const { contactList } = useContacts();
   const sendToAddress = useSendToAddress();
   const { service: chatService, unavailable: chatUnavailable, peers: chatPeers } = useChat();
@@ -443,6 +451,37 @@ const WalletsList: React.FC = () => {
     await saveToDisk();
   }, [wallets, saveToDisk]);
 
+  const primaryWallet = wallets.length > 0 ? wallets[0] : null;
+  const primaryWalletID = primaryWallet?.getID();
+  const primaryWalletBackedUp = primaryWallet?.getUserHasSavedExport() ?? true;
+  const primaryWalletExposureSats = primaryWallet ? getWalletBackupExposureSats(primaryWallet) : 0;
+  const backupUrgency = primaryWallet ? getBackupReminderUrgency(primaryWalletBackedUp, primaryWalletExposureSats) : 'none';
+
+  const openBackup = useCallback(() => {
+    if (!primaryWalletID) return;
+    navigation.navigate('AddWalletRoot', {
+      screen: 'PleaseBackup',
+      params: { walletID: primaryWalletID },
+    });
+  }, [navigation, primaryWalletID]);
+
+  useEffect(() => {
+    if (!isFocused || !primaryWalletID) return;
+    if (!shouldPromptUrgentBackup(primaryWalletID, primaryWalletBackedUp, primaryWalletExposureSats)) return;
+
+    // Snooze before presenting so re-renders during sync never enqueue a second dialog.
+    snoozeUrgentBackupPrompt(primaryWalletID);
+    presentAlert({
+      title: loc.backup_reminder.urgent_dialog_title,
+      message: loc.backup_reminder.urgent_dialog_message,
+      buttons: [
+        { text: loc.backup_reminder.urgent_dialog_action, onPress: openBackup },
+        { text: loc.backup_reminder.urgent_dialog_later, style: 'cancel' },
+      ],
+      options: { cancelable: true },
+    });
+  }, [isFocused, primaryWalletID, primaryWalletBackedUp, primaryWalletExposureSats, openBackup]);
+
   const onScanButtonPressed = useCallback(() => {
     scanQrHelper().then(onBarScanned);
   }, [onBarScanned]);
@@ -570,6 +609,7 @@ const WalletsList: React.FC = () => {
             <Text style={[styles.actionBtnLabel, stylesHook.payBtnLabel]}>{loc.wallets.pay_button}</Text>
           </TouchableOpacity>
         </View>
+        {backupUrgency !== 'none' && <BackupReminderBanner urgency={backupUrgency} onPress={openBackup} style={styles.backupBanner} />}
       </View>
     );
   }, [
@@ -586,6 +626,8 @@ const WalletsList: React.FC = () => {
     onScanButtonPressed,
     onSendButtonPressed,
     sendButtonLongPress,
+    backupUrgency,
+    openBackup,
   ]);
 
   const renderSectionItem = useCallback(
@@ -770,6 +812,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     marginBottom: 8,
+  },
+  backupBanner: {
+    marginTop: 8,
   },
   actionBtnWide: {
     flex: 1,

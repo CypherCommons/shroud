@@ -1,5 +1,5 @@
 import { SP_MAINNET } from '../fixtures/addresses';
-import { dismissBackupReminderIfPresent, helperCreateWallet, launchAppForE2E, scanFromHome, waitForId } from './helperz';
+import { helperCreateWallet, launchAppForE2E, scanFromHome, waitForId } from './helperz';
 
 describe('Send', () => {
   beforeAll(async () => {
@@ -39,7 +39,6 @@ describe('Send', () => {
       .toBeVisible()
       .withTimeout(5_000);
     await element(by.id('ZeroBalanceToastRequestButton')).tap();
-    await dismissBackupReminderIfPresent();
     await waitFor(element(by.id('ReceiveDetailsScrollView')))
       .toBeVisible()
       .withTimeout(15_000);
