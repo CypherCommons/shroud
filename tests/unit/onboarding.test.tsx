@@ -189,7 +189,55 @@ describe('unit - Onboarding', () => {
       expect(wallet.getUserHasSavedExport()).toBe(false);
       expect(wallet.getEffectiveBirthHeight()).toBe(TIP);
       expect(saveToDisk).toHaveBeenCalledTimes(1);
+      expect(saveToDisk).toHaveBeenCalledWith(false, { throwOnError: true });
       expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('disables the network switcher while wallet creation is in flight', async () => {
+      let resolveHeight!: (value: { height: number }) => void;
+      getLatestBlockHeight.mockReturnValue(
+        new Promise<{ height: number }>(resolve => {
+          resolveHeight = resolve;
+        }),
+      );
+      mockStorage(undefined);
+      const screen = renderScreen();
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('CreateWallet'));
+      });
+
+      expect(screen.getByTestId('OnboardingNetworkButton').props.accessibilityState).toMatchObject({ disabled: true });
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('OnboardingNetworkButton'));
+      });
+      expect(screen.queryByTestId('ToolTipMenuItem-signet')).toBeNull();
+      expect(switchNetwork).not.toHaveBeenCalled();
+
+      await act(async () => resolveHeight({ height: TIP }));
+      await waitFor(() => expect(navigateToWalletsList).toHaveBeenCalledTimes(1));
+    });
+
+    it('rolls back and does not navigate if the active network changes mid-creation', async () => {
+      let resolveHeight!: (value: { height: number }) => void;
+      getLatestBlockHeight.mockReturnValue(
+        new Promise<{ height: number }>(resolve => {
+          resolveHeight = resolve;
+        }),
+      );
+      mockStorage(undefined);
+      const screen = renderScreen();
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('CreateWallet'));
+      });
+
+      setActiveNetwork('signet');
+      await act(async () => resolveHeight({ height: TIP }));
+
+      expect(deleteWallet).toHaveBeenCalledWith(addedWallet());
+      expect(saveToDisk).not.toHaveBeenCalled();
+      expect(navigateToWalletsList).not.toHaveBeenCalled();
     });
 
     it('ignores rapid double-taps while wallet creation is in flight', async () => {

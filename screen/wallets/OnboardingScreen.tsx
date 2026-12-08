@@ -13,7 +13,7 @@ import { useStorage } from '../../hooks/context/useStorage';
 import { useSelectNetwork } from '../../hooks/useSelectNetwork';
 import triggerHapticFeedback, { HapticFeedbackTypes } from '../../modules/hapticFeedback';
 import { getDefaultIndexer } from '../../modules/SilentPaymentIndexer';
-import { getEnabledNetworks, getNetwork, isNetworkId } from '../../modules/network';
+import { getActiveNetworkId, getEnabledNetworks, getNetwork, isNetworkId } from '../../modules/network';
 import { isNetworkSwitchable } from '../../modules/networkPreference';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Button from '../../components/Button';
@@ -30,6 +30,7 @@ async function startScanningFromNow(w: TWallet): Promise<void> {
   try {
     const indexer = getDefaultIndexer();
     const latestHeightResponse = await indexer.getLatestBlockHeight();
+    if (w.networkId !== getActiveNetworkId()) return;
     w.setBirthHeight(latestHeightResponse.height);
     console.log(`Wallet birth height set to: ${latestHeightResponse.height}`);
   } catch (error) {
@@ -66,7 +67,11 @@ const OnboardingScreen: React.FC = () => {
         } else {
           w.updateBirthHeight(w.getNetworkConfig().bip352ActivationHeight);
         }
-        await saveToDisk();
+        if (w.networkId !== getActiveNetworkId()) {
+          deleteWallet(w);
+          return false;
+        }
+        await saveToDisk(false, { throwOnError: true });
       } catch (error: any) {
         deleteWallet(w);
         presentAlert({
@@ -95,6 +100,7 @@ const OnboardingScreen: React.FC = () => {
       const w = new HDSilentPaymentsWallet();
       w.setLabel(loc.wallets.details_title);
       await w.generate();
+      if (w.networkId !== getActiveNetworkId()) return;
       if (!(await addNewWallet(w, 'now'))) return;
 
       navigateToWalletsList();
@@ -106,7 +112,7 @@ const OnboardingScreen: React.FC = () => {
 
   const reuseRecoveryPhrase = useCallback(
     async (source: TWallet, scanFrom: ScanFrom) => {
-      if (isCreatingRef.current) return;
+      if (isSwitchingNetwork || isCreatingRef.current) return;
       if (wallets.length > 0) {
         navigateToWalletsList();
         return;
@@ -125,7 +131,7 @@ const OnboardingScreen: React.FC = () => {
         setIsCreating(false);
       }
     },
-    [wallets, navigateToWalletsList, addNewWallet],
+    [isSwitchingNetwork, wallets, navigateToWalletsList, addNewWallet],
   );
 
   const onReusePress = useCallback(() => {
@@ -170,9 +176,10 @@ const OnboardingScreen: React.FC = () => {
 
   const onPressNetwork = useCallback(
     (id: string) => {
+      if (isBusy || isCreatingRef.current) return;
       if (isNetworkId(id)) selectNetwork(id);
     },
-    [selectNetwork],
+    [isBusy, selectNetwork],
   );
 
   return (
@@ -185,6 +192,7 @@ const OnboardingScreen: React.FC = () => {
           <ToolTipMenu
             isButton
             isMenuPrimaryAction
+            disabled={isBusy}
             title={loc.settings.bitcoin_network}
             actions={networkActions}
             onPressMenuItem={onPressNetwork}

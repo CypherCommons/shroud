@@ -1,5 +1,5 @@
 import React from 'react';
-import { InteractionManager } from 'react-native';
+import { AppState, AppStateStatus, InteractionManager } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 
@@ -39,6 +39,11 @@ jest.mock('../../components/SeedVerification', () => {
     </TouchableOpacity>
   );
 });
+jest.mock('../../helpers/windowRect', () => ({
+  ...jest.requireActual('../../helpers/windowRect'),
+  measureRectInWindow: (_ref: unknown, onMeasured: (rect: { top: number; left: number; width: number; height: number }) => void) =>
+    onMeasured({ left: 0, top: 0, width: 300, height: 200 }),
+}));
 jest.mock('react-native-safe-area-context', () => {
   const { View } = jest.requireActual('react-native');
   return {
@@ -114,18 +119,38 @@ describe('unit - PleaseBackup', () => {
     expect(goBack).toHaveBeenCalledTimes(1);
   });
 
-  it('marks the wallet backed up and returns once verification succeeds', async () => {
+  const revealAndProceedToVerify = (screen: ReturnType<typeof renderScreen>) => {
+    fireEvent.press(screen.getByTestId('ViewRecoveryPhrase'));
+    fireEvent.scroll(screen.getByTestId('PleaseBackupScrollView'), {
+      nativeEvent: { contentOffset: { y: 0 }, contentSize: { width: 300, height: 600 }, layoutMeasurement: { width: 300, height: 600 } },
+    });
+    fireEvent.press(screen.getByTestId('RevealSeedPhrase'));
+    fireEvent.press(screen.getByTestId('ConfirmWrittenDown'));
+    fireEvent.press(screen.getByTestId('ContinueToVerify'));
+  };
+
+  it('blocks advancing to verification before the seed phrase is revealed', () => {
     const screen = renderScreen();
 
     fireEvent.press(screen.getByTestId('ViewRecoveryPhrase'));
     fireEvent.press(screen.getByTestId('ConfirmWrittenDown'));
     fireEvent.press(screen.getByTestId('ContinueToVerify'));
 
+    expect(runProtected).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('MockCompleteVerify')).toBeNull();
+  });
+
+  it('marks the wallet backed up and returns once verification succeeds', async () => {
+    const screen = renderScreen();
+
+    revealAndProceedToVerify(screen);
+
     await act(async () => {
       fireEvent.press(screen.getByTestId('MockCompleteVerify'));
     });
 
     await waitFor(() => expect(markWalletBackedUp).toHaveBeenCalledWith(WALLET_ID));
+    expect(runProtected).toHaveBeenCalledTimes(1);
     expect(goBack).toHaveBeenCalledTimes(1);
   });
 
@@ -133,9 +158,7 @@ describe('unit - PleaseBackup', () => {
     markWalletBackedUp.mockRejectedValue(new Error('save failed'));
     const screen = renderScreen();
 
-    fireEvent.press(screen.getByTestId('ViewRecoveryPhrase'));
-    fireEvent.press(screen.getByTestId('ConfirmWrittenDown'));
-    fireEvent.press(screen.getByTestId('ContinueToVerify'));
+    revealAndProceedToVerify(screen);
 
     await act(async () => {
       fireEvent.press(screen.getByTestId('MockCompleteVerify'));
@@ -149,6 +172,28 @@ describe('unit - PleaseBackup', () => {
     );
     expect(goBack).not.toHaveBeenCalled();
     expect(navigateToWalletsList).not.toHaveBeenCalled();
+  });
+
+  it('hides verification and requires re-reveal when the app leaves active state', () => {
+    let onAppStateChange: ((state: AppStateStatus) => void) | undefined;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      onAppStateChange = listener as (state: AppStateStatus) => void;
+      return { remove: jest.fn() } as any;
+    });
+
+    const screen = renderScreen();
+    revealAndProceedToVerify(screen);
+    expect(screen.getByTestId('MockCompleteVerify')).toBeTruthy();
+
+    act(() => {
+      onAppStateChange?.('inactive');
+    });
+
+    expect(screen.queryByTestId('MockCompleteVerify')).toBeNull();
+    // Checkbox and continue are locked again until re-authenticated.
+    fireEvent.press(screen.getByTestId('ConfirmWrittenDown'));
+    fireEvent.press(screen.getByTestId('ContinueToVerify'));
+    expect(screen.queryByTestId('MockCompleteVerify')).toBeNull();
   });
 
   it('renders PinPrompt when seed reveal requires PIN authentication', () => {

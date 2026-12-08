@@ -26,7 +26,7 @@ const _lastTimeTriedToRefetchWallet: { [walletID: string]: number } = {};
 interface StorageContextType {
   wallets: TWallet[];
   txMetadata: TTXMetadata;
-  saveToDisk: (force?: boolean) => Promise<void>;
+  saveToDisk: (force?: boolean, options?: { throwOnError?: boolean }) => Promise<void>;
   selectedWalletID: () => string | undefined; // Change from string|undefined to a function
   addWallet: (wallet: TWallet) => boolean;
   deleteWallet: (wallet: TWallet) => void;
@@ -164,19 +164,19 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
   };
 
   const saveToDisk = useCallback(
-    async (force: boolean = false) => {
+    async (force: boolean = false, options?: { throwOnError?: boolean }) => {
       if (!force && shroudApp.getWallets().length === 0) {
         console.debug('Not saving empty wallets array');
         return;
       }
       // InteractionManager.runAfterInteractions ignores the promise returned by a plain async
       // callback (resolving as soon as the callback starts), so bridge the async save explicitly
-      // so callers actually wait for disk persistence and receive write errors.
+      // so callers actually wait for disk persistence and receive write errors when throwOnError is set.
       await new Promise<void>((resolve, reject) => {
         InteractionManager.runAfterInteractions(() => {
           (async () => {
             shroudApp.tx_metadata = txMetadata.current;
-            await shroudApp.saveToDisk();
+            await shroudApp.saveToDisk(options);
             const w: TWallet[] = [...shroudApp.getWallets()];
             setWallets(w);
           })().then(resolve, reject);
@@ -575,7 +575,7 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
       matched.forEach(w => w.setUserHasSavedExport(true));
 
       try {
-        await saveToDisk();
+        await saveToDisk(true, { throwOnError: true });
       } catch (error) {
         previousStates.forEach(({ wallet: w, saved }) => w.setUserHasSavedExport(saved));
         throw error;

@@ -155,6 +155,7 @@ const PleaseBackup: React.FC = () => {
   }, [wallet, markWalletBackedUp, exitBackup]);
 
   const handleProceedToVerification = () => {
+    if (!isRevealed || !hasConfirmedWritten) return;
     setCurrentStep(BackupStep.VERIFY);
   };
 
@@ -174,10 +175,15 @@ const PleaseBackup: React.FC = () => {
     runProtected(() => setIsRevealed(true));
   }, [runProtected]);
 
-  // Re-hide on backgrounding so revealed words never linger into the app-switcher snapshot.
+  // Re-hide on backgrounding so revealed words never linger into the app-switcher snapshot
+  // or stay visible on the verification screen without re-authentication.
   useEffect(() => {
     const subscription = AppState.addEventListener('change', nextState => {
-      if (nextState !== 'active') setIsRevealed(false);
+      if (nextState !== 'active') {
+        setIsRevealed(false);
+        setHasConfirmedWritten(false);
+        setCurrentStep(step => (step === BackupStep.VERIFY ? BackupStep.SHOW_SEED : step));
+      }
     });
     return () => subscription.remove();
   }, []);
@@ -334,11 +340,15 @@ const PleaseBackup: React.FC = () => {
 
               <TouchableOpacity
                 style={styles.checkboxRow}
-                onPress={() => setHasConfirmedWritten(c => !c)}
+                onPress={() => {
+                  if (!isRevealed) return;
+                  setHasConfirmedWritten(c => !c);
+                }}
+                disabled={!isRevealed}
                 testID="ConfirmWrittenDown"
                 activeOpacity={0.7}
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: hasConfirmedWritten }}
+                accessibilityState={{ checked: hasConfirmedWritten, disabled: !isRevealed }}
               >
                 {hasConfirmedWritten ? (
                   <CheckboxCheckedIcon size={20} color={colors.brandPrimary} />
@@ -384,7 +394,7 @@ const PleaseBackup: React.FC = () => {
                 onPress={handleProceedToVerification}
                 testID="ContinueToVerify"
                 borderRadius={16}
-                disabled={!hasConfirmedWritten}
+                disabled={!isRevealed || !hasConfirmedWritten}
                 disabledBackgroundColor={colors.backupContinueDisabledBackground}
                 // Button's default disabled text (alternativeTextColor) is ~identical to this
                 // background in light mode and ~1:1 contrast in dark — colors.black is the only
@@ -396,7 +406,7 @@ const PleaseBackup: React.FC = () => {
           </View>
         )}
 
-        {currentStep === BackupStep.VERIFY && (
+        {currentStep === BackupStep.VERIFY && isRevealed && (
           <SeedVerification seed={seedWords} onSuccess={handleVerifyComplete} onBack={handleBackToSeed} />
         )}
       </SafeAreaView>

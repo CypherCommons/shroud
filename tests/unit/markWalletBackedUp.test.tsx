@@ -54,22 +54,32 @@ describe('unit - StorageProvider.markWalletBackedUp', () => {
     expect(signetSame.getUserHasSavedExport()).toBe(true);
     expect(signetDifferent.getUserHasSavedExport()).toBe(false);
     expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(saveSpy).toHaveBeenCalledWith({ throwOnError: true });
     expect(isUrgentBackupPromptSnoozed(mainnet.getID())).toBe(false);
     expect(isUrgentBackupPromptSnoozed(signetSame.getID())).toBe(false);
     expect(isUrgentBackupPromptSnoozed(signetDifferent.getID())).toBe(true);
   });
 
-  it('rolls back userHasSavedExport if persisting to disk fails', async () => {
+  it('rolls back userHasSavedExport when ShroudApp.saveToDisk hits a storage write error', async () => {
+    saveSpy.mockRestore();
+    const realmSpy = jest.spyOn(app, 'getRealmForTransactions').mockResolvedValue(undefined as any);
+    const setItemSpy = jest.spyOn(app, 'setItem').mockRejectedValueOnce(new Error('keychain write failed'));
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
     const mainnet = HDSilentPaymentsWallet.fromMnemonic(MNEMONIC_A);
     app.wallets = [mainnet];
-    saveSpy.mockRejectedValueOnce(new Error('storage failure'));
+    snoozeUrgentBackupPrompt(mainnet.getID());
 
     const { result } = renderHook(() => useStorage(), { wrapper });
 
     await act(async () => {
-      await expect(result.current.markWalletBackedUp(mainnet.getID())).rejects.toThrow('storage failure');
+      await expect(result.current.markWalletBackedUp(mainnet.getID())).rejects.toThrow('keychain write failed');
     });
 
     expect(mainnet.getUserHasSavedExport()).toBe(false);
+    expect(isUrgentBackupPromptSnoozed(mainnet.getID())).toBe(true);
+    realmSpy.mockRestore();
+    setItemSpy.mockRestore();
+    consoleErrorSpy.mockRestore();
   });
 });
