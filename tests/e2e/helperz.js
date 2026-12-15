@@ -66,12 +66,6 @@ export async function helperCreateWallet() {
       .toBeVisible()
       .withTimeout(60_000);
     await element(by.id('CreateWallet')).tap();
-    await waitFor(element(by.id('PleaseBackupScrollView')))
-      .toBeVisible()
-      .withTimeout(15_000);
-    for (let i = 0; i < 5; i++) {
-      await element(by.id('SkipVerifyBackdoor')).tap();
-    }
     await waitFor(element(by.id('HomeScreenReceiveButton')))
       .toBeVisible()
       .withTimeout(15_000);
@@ -155,21 +149,6 @@ export async function helperAddContact(name, address, { via = 'HomeAddContactBut
   // that many key events is both slow and a reliable source of dropped characters.
   await element(by.id('ContactAddressInput')).replaceText(address);
   await element(by.id('ContactSaveButton')).tap();
-}
-
-// Dismisses the "Have you saved your wallet's backup phrase?" Alert that fires
-// the first time a fresh wallet navigates to an export-gated screen (e.g.
-// Receive). Test-side equivalent of a user clicking "Yes, I have." Silently
-// no-ops if the dialog isn't shown.
-export async function dismissBackupReminderIfPresent({ timeout = 5_000 } = {}) {
-  try {
-    await waitFor(element(by.text('Yes, I have.')))
-      .toBeVisible()
-      .withTimeout(timeout);
-    await element(by.text('Yes, I have.')).tap();
-  } catch (_) {
-    // dialog not shown
-  }
 }
 
 export async function sleep(ms) {

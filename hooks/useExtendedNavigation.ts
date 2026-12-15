@@ -1,17 +1,11 @@
 import { useNavigation, NavigationProp, ParamListBase, CommonActions } from '@react-navigation/native';
 import { navigationRef } from '../NavigationService';
-import { presentWalletExportReminder } from '../helpers/presentWalletExportReminder';
-import { useStorage } from './context/useStorage';
 import { useCallback, useMemo } from 'react';
-
-// List of screens that require wallet export to be saved
-const requiresWalletExportIsSaved = ['ReceiveDetails'];
 
 export const useExtendedNavigation = <T extends NavigationProp<ParamListBase>>(): T & {
   navigateToWalletsList: () => void;
 } => {
   const originalNavigation = useNavigation<T>();
-  const { wallets, saveToDisk } = useStorage();
 
   const enhancedNavigate = useCallback(
     (
@@ -42,78 +36,33 @@ export const useExtendedNavigation = <T extends NavigationProp<ParamListBase>>()
         throw new Error('Invalid navigation options');
       }
 
-      const isRequiresWalletExportIsSaved = requiresWalletExportIsSaved.includes(screenName);
+      // Navigation logic based on current route and target screen
+      if (navigationRef.current?.isReady()) {
+        // Get the current route - we need to know which navigator we're in
+        const currentRoute = navigationRef.current.getCurrentRoute();
+        const currentRouteName = currentRoute?.name;
 
-      const proceedWithNavigation = () => {
-        console.log('Proceeding with navigation to', screenName);
-
-        // Navigation logic based on current route and target screen
-        if (navigationRef.current?.isReady()) {
-          // Get the current route - we need to know which navigator we're in
-          const currentRoute = navigationRef.current.getCurrentRoute();
-          const currentRouteName = currentRoute?.name;
-
-          // Handle specific cases for nested navigation
-          if (currentRouteName === 'DrawerRoot') {
-            // If we're in DrawerRoot and trying to navigate to a screen that exists in DetailViewStackScreensStack
-            originalNavigation.navigate('DrawerRoot', {
-              screen: 'DetailViewStackScreensStack',
-              params: {
-                screen: screenName,
-                params,
-              },
-            });
+        // Handle specific cases for nested navigation
+        if (currentRouteName === 'DrawerRoot') {
+          // If we're in DrawerRoot and trying to navigate to a screen that exists in DetailViewStackScreensStack
+          originalNavigation.navigate('DrawerRoot', {
+            screen: 'DetailViewStackScreensStack',
+            params: {
+              screen: screenName,
+              params,
+            },
+          });
+        } else {
+          // Normal navigation
+          if (typeof screenOrOptions === 'string') {
+            originalNavigation.navigate({ name: screenOrOptions, params, merge: options?.merge });
           } else {
-            // Normal navigation
-            if (typeof screenOrOptions === 'string') {
-              originalNavigation.navigate({ name: screenOrOptions, params, merge: options?.merge });
-            } else {
-              originalNavigation.navigate({ ...screenOrOptions, params, merge: options?.merge });
-            }
+            originalNavigation.navigate({ ...screenOrOptions, params, merge: options?.merge });
           }
         }
-      };
-
-      (async () => {
-        // Skip checks for ScanQRCode screen
-        const currentRouteName = navigationRef.current?.getCurrentRoute()?.name;
-        if (currentRouteName === 'ScanQRCode') {
-          proceedWithNavigation();
-          return;
-        }
-
-        if (isRequiresWalletExportIsSaved) {
-          console.log('Checking if wallet export is saved');
-          let walletID: string | undefined;
-          if (params && params.walletID) {
-            walletID = params.walletID;
-          } else if (params && params.params && params.params.walletID) {
-            walletID = params.params.walletID;
-          }
-          if (!walletID) {
-            proceedWithNavigation();
-            return;
-          }
-          const wallet = wallets.find(w => w.getID() === walletID);
-          if (wallet && !wallet.getUserHasSavedExport()) {
-            try {
-              await presentWalletExportReminder();
-              wallet.setUserHasSavedExport(true);
-              await saveToDisk();
-              proceedWithNavigation();
-            } catch (error) {
-              originalNavigation.navigate('ViewRecoveryPhrase');
-            }
-            return;
-          }
-        }
-
-        // ScanQRCode requests camera permission itself once presented; requesting here
-        // (before navigation) raced the permission alert against the modal presentation.
-        proceedWithNavigation();
-      })();
+      }
     },
-    [originalNavigation, wallets, saveToDisk],
+    [originalNavigation],
   );
 
   const navigateToWalletsList = useCallback(() => {

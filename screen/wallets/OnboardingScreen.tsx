@@ -1,11 +1,11 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, View, Text, StyleSheet, Image } from 'react-native';
 import { useTheme } from '../../components/themes';
 import { useExtendedNavigation } from '../../hooks/useExtendedNavigation';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { DetailViewStackParamList } from '../../navigation/DetailViewStackParamList';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { DetailViewStackParamList } from '../../navigation/DetailViewStackParamList';
 import { HDSilentPaymentsWallet } from '../../class/wallets/hd-bip352-wallet';
-import { TWallet } from '../../class/wallets/types';
+import type { TWallet } from '../../class/wallets/types';
 import { ClashFont } from '../../constants/fonts';
 import loc from '../../loc';
 import presentAlert from '../../components/Alert';
@@ -13,7 +13,7 @@ import { useStorage } from '../../hooks/context/useStorage';
 import { useSelectNetwork } from '../../hooks/useSelectNetwork';
 import triggerHapticFeedback, { HapticFeedbackTypes } from '../../modules/hapticFeedback';
 import { getDefaultIndexer } from '../../modules/SilentPaymentIndexer';
-import { getEnabledNetworks, getNetwork, isNetworkId } from '../../modules/network';
+import { getActiveNetworkId, getEnabledNetworks, getNetwork, isNetworkId } from '../../modules/network';
 import { isNetworkSwitchable } from '../../modules/networkPreference';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Button from '../../components/Button';
@@ -30,6 +30,7 @@ async function startScanningFromNow(w: TWallet): Promise<void> {
   try {
     const indexer = getDefaultIndexer();
     const latestHeightResponse = await indexer.getLatestBlockHeight();
+    if (w.networkId !== getActiveNetworkId()) return;
     w.setBirthHeight(latestHeightResponse.height);
     console.log(`Wallet birth height set to: ${latestHeightResponse.height}`);
   } catch (error) {
@@ -46,6 +47,18 @@ const OnboardingScreen: React.FC = () => {
   const { addWallet, deleteWallet, saveToDisk, wallets, activeNetworkId, isSwitchingNetwork, walletToReuse } = useStorage();
   const selectNetwork = useSelectNetwork();
   const networkName = getNetwork(activeNetworkId).displayName;
+  const [isCreating, setIsCreating] = useState(false);
+  const isCreatingRef = useRef(false);
+  const isBusy = isSwitchingNetwork || isCreating;
+
+  const showCreateWalletError = useCallback((error: unknown) => {
+    console.error('Failed to create wallet:', error);
+    presentAlert({
+      title: loc.errors.error,
+      message: loc.onboarding.create_wallet_failed,
+      hapticFeedback: HapticFeedbackTypes.NotificationError,
+    });
+  }, []);
 
   /**
    * Add a wallet made on this screen, date its scan and save it. Resolves false when it couldn't be
@@ -63,60 +76,75 @@ const OnboardingScreen: React.FC = () => {
         } else {
           w.updateBirthHeight(w.getNetworkConfig().bip352ActivationHeight);
         }
-        await saveToDisk();
-      } catch (error: any) {
+        if (w.networkId !== getActiveNetworkId()) {
+          deleteWallet(w);
+          return false;
+        }
+        await saveToDisk(false, { throwOnError: true });
+      } catch (error: unknown) {
         deleteWallet(w);
-        presentAlert({
-          title: loc.errors.error,
-          message: error?.message ?? String(error),
-          hapticFeedback: HapticFeedbackTypes.NotificationError,
-        });
+        showCreateWalletError(error);
         return false;
       }
       triggerHapticFeedback(HapticFeedbackTypes.NotificationSuccess);
       return true;
     },
-    [addWallet, deleteWallet, saveToDisk],
+    [addWallet, deleteWallet, saveToDisk, showCreateWalletError],
   );
 
   const handleContinue = useCallback(async () => {
-    if (isSwitchingNetwork) return;
+    if (isSwitchingNetwork || isCreatingRef.current) return;
     if (wallets.length > 0) {
       navigateToWalletsList();
       return;
     }
 
-    const w = new HDSilentPaymentsWallet();
-    w.setLabel(loc.wallets.details_title);
-    await w.generate();
-    if (!(await addNewWallet(w, 'now'))) return;
+    isCreatingRef.current = true;
+    setIsCreating(true);
+    try {
+      const w = new HDSilentPaymentsWallet();
+      w.setLabel(loc.wallets.details_title);
+      await w.generate();
+      if (w.networkId !== getActiveNetworkId()) return;
+      if (!(await addNewWallet(w, 'now'))) return;
 
-    navigate('AddWalletRoot', {
-      screen: 'PleaseBackup',
-      params: {
-        walletID: w.getID(),
-      },
-    });
-  }, [isSwitchingNetwork, wallets, navigateToWalletsList, addNewWallet, navigate]);
+      navigateToWalletsList();
+    } catch (error: unknown) {
+      showCreateWalletError(error);
+    } finally {
+      isCreatingRef.current = false;
+      setIsCreating(false);
+    }
+  }, [isSwitchingNetwork, wallets, navigateToWalletsList, addNewWallet, showCreateWalletError]);
 
   const reuseRecoveryPhrase = useCallback(
     async (source: TWallet, scanFrom: ScanFrom) => {
+      if (isSwitchingNetwork || isCreatingRef.current) return;
       if (wallets.length > 0) {
         navigateToWalletsList();
         return;
       }
 
-      const w = HDSilentPaymentsWallet.fromMnemonic(source.getSecret(), source.getPassphrase());
-      w.setLabel(source.getLabel());
-      // One phrase: backed up for the other chain means backed up for this one too.
-      w.setUserHasSavedExport(source.getUserHasSavedExport());
-      if (await addNewWallet(w, scanFrom)) navigateToWalletsList();
+      isCreatingRef.current = true;
+      setIsCreating(true);
+      try {
+        const w = HDSilentPaymentsWallet.fromMnemonic(source.getSecret(), source.getPassphrase());
+        w.setLabel(source.getLabel());
+        // One phrase: backed up for the other chain means backed up for this one too.
+        w.setUserHasSavedExport(source.getUserHasSavedExport());
+        if (await addNewWallet(w, scanFrom)) navigateToWalletsList();
+      } catch (error: unknown) {
+        showCreateWalletError(error);
+      } finally {
+        isCreatingRef.current = false;
+        setIsCreating(false);
+      }
     },
-    [wallets, navigateToWalletsList, addNewWallet],
+    [isSwitchingNetwork, wallets, navigateToWalletsList, addNewWallet, showCreateWalletError],
   );
 
   const onReusePress = useCallback(() => {
-    if (isSwitchingNetwork || !walletToReuse) return;
+    if (isBusy || !walletToReuse) return;
     const source = walletToReuse;
     presentAlert({
       title: loc.formatString(loc.onboarding.reuse_phrase_title, { from: getNetwork(source.networkId).displayName }),
@@ -128,16 +156,16 @@ const OnboardingScreen: React.FC = () => {
       ],
       options: { cancelable: true },
     });
-  }, [isSwitchingNetwork, walletToReuse, networkName, reuseRecoveryPhrase]);
+  }, [isBusy, walletToReuse, networkName, reuseRecoveryPhrase]);
 
   const importWallet = useCallback(() => {
-    if (isSwitchingNetwork) return;
+    if (isBusy) return;
     if (wallets.length > 0) {
       navigateToWalletsList();
       return;
     }
     navigate('AddWalletRoot', { screen: 'ImportWallet' });
-  }, [isSwitchingNetwork, wallets, navigateToWalletsList, navigate]);
+  }, [isBusy, wallets, navigateToWalletsList, navigate]);
 
   const networkActions = useMemo(
     () =>
@@ -157,9 +185,10 @@ const OnboardingScreen: React.FC = () => {
 
   const onPressNetwork = useCallback(
     (id: string) => {
+      if (isBusy || isCreatingRef.current) return;
       if (isNetworkId(id)) selectNetwork(id);
     },
-    [selectNetwork],
+    [isBusy, selectNetwork],
   );
 
   return (
@@ -172,6 +201,7 @@ const OnboardingScreen: React.FC = () => {
           <ToolTipMenu
             isButton
             isMenuPrimaryAction
+            disabled={isBusy}
             title={loc.settings.bitcoin_network}
             actions={networkActions}
             onPressMenuItem={onPressNetwork}
@@ -194,6 +224,7 @@ const OnboardingScreen: React.FC = () => {
         <Button
           title={loc.onboarding.create_wallet}
           onPress={handleContinue}
+          disabled={isBusy}
           testID="CreateWallet"
           borderRadius={16}
           backgroundColor={colors.brandPrimary}
@@ -203,6 +234,7 @@ const OnboardingScreen: React.FC = () => {
           <Button
             title={loc.formatString(loc.onboarding.reuse_phrase, { from: getNetwork(walletToReuse.networkId).displayName })}
             onPress={onReusePress}
+            disabled={isBusy}
             testID="ReuseRecoveryPhrase"
             borderRadius={16}
             backgroundColor="transparent"
@@ -213,6 +245,7 @@ const OnboardingScreen: React.FC = () => {
         <Button
           title={loc.onboarding.import_wallet}
           onPress={importWallet}
+          disabled={isBusy}
           testID="ImportWallet"
           borderRadius={16}
           backgroundColor="transparent"

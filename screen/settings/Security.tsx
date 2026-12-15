@@ -22,7 +22,9 @@ import { ClashFont } from '../../constants/fonts';
 const Security: React.FC = () => {
   const { colors } = useTheme();
   const navigation = useExtendedNavigation();
-  const { saveToDisk, isStorageEncrypted, encryptStorage, decryptStorage } = useStorage();
+  const { wallets, saveToDisk, isStorageEncrypted, encryptStorage, decryptStorage } = useStorage();
+  const primaryWallet = wallets[0];
+  const needsBackup = Boolean(primaryWallet && !primaryWallet.getUserHasSavedExport());
   const { isDeviceBiometricCapable, biometricEnabled, setBiometricUseEnabled } = useBiometrics();
   const { isPinLayoutScrambled, setIsPinLayoutScrambledStorage, isHideBalanceEnabled, setIsHideBalanceEnabledStorage } = useSettings();
   const [currentLoadingSwitch, setCurrentLoadingSwitch] = useState<string | null>(null);
@@ -204,8 +206,13 @@ const Security: React.FC = () => {
       </Text>
       <View style={cardStyle}>
         <SettingsNavRow
-          title={loc.settings.security_view_recovery_phrase}
-          onPress={() => navigation.navigate('ViewRecoveryPhrase')}
+          title={needsBackup ? loc.settings.security_backup_recovery_phrase : loc.settings.security_view_recovery_phrase}
+          value={needsBackup ? loc.settings.security_not_backed_up : undefined}
+          onPress={() =>
+            needsBackup && primaryWallet
+              ? navigation.navigate('AddWalletRoot', { screen: 'PleaseBackup', params: { walletID: primaryWallet.getID() } })
+              : navigation.navigate('ViewRecoveryPhrase')
+          }
           testID="ViewRecoveryPhraseRow"
         />
         <SettingsNavRow

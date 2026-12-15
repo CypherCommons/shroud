@@ -51,6 +51,7 @@ describe('unit - Onboarding', () => {
   let deleteWallet: jest.Mock;
   let saveToDisk: jest.Mock;
   let switchNetwork: jest.Mock;
+  let navigate: jest.Mock;
   let navigateToWalletsList: jest.Mock;
   let getLatestBlockHeight: jest.Mock;
 
@@ -85,9 +86,10 @@ describe('unit - Onboarding', () => {
     deleteWallet = jest.fn();
     saveToDisk = jest.fn().mockResolvedValue(undefined);
     switchNetwork = jest.fn().mockResolvedValue(undefined);
+    navigate = jest.fn();
     navigateToWalletsList = jest.fn();
     getLatestBlockHeight = jest.fn().mockResolvedValue({ height: TIP });
-    mockUseExtendedNavigation.mockReturnValue({ navigate: jest.fn(), navigateToWalletsList });
+    mockUseExtendedNavigation.mockReturnValue({ navigate, navigateToWalletsList });
     mockGetDefaultIndexer.mockReturnValue({ getLatestBlockHeight });
   });
 
@@ -164,14 +166,164 @@ describe('unit - Onboarding', () => {
     });
 
     it('takes the wallet back out when it cannot be saved', async () => {
+      const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
       saveToDisk.mockRejectedValue(new Error('disk full'));
       mockStorage(signetWallet());
 
       await reuseWith(loc.onboarding.reuse_phrase_start_now);
 
       expect(deleteWallet).toHaveBeenCalledWith(addedWallet());
-      expect(mockPresentAlert).toHaveBeenLastCalledWith(expect.objectContaining({ title: loc.errors.error, message: 'disk full' }));
+      expect(mockPresentAlert).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: loc.errors.error, message: loc.onboarding.create_wallet_failed }),
+      );
       expect(navigateToWalletsList).not.toHaveBeenCalled();
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('shows a clear error message if deriving the reused wallet fails', async () => {
+      const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      mockStorage(signetWallet());
+      const fromMnemonicSpy = jest.spyOn(HDSilentPaymentsWallet, 'fromMnemonic').mockImplementationOnce(() => {
+        throw new Error('derivation error');
+      });
+
+      await reuseWith(loc.onboarding.reuse_phrase_start_now);
+
+      expect(mockPresentAlert).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: loc.errors.error, message: loc.onboarding.create_wallet_failed }),
+      );
+      expect(navigateToWalletsList).not.toHaveBeenCalled();
+      fromMnemonicSpy.mockRestore();
+      consoleErrorSpy.mockRestore();
+    });
+  });
+
+  describe('one-tap wallet creation', () => {
+    it('creates an unbacked-up wallet and goes straight to the home screen', async () => {
+      mockStorage(undefined);
+      const screen = renderScreen();
+
+      await act(async () => fireEvent.press(screen.getByTestId('CreateWallet')));
+      await waitFor(() => expect(navigateToWalletsList).toHaveBeenCalledTimes(1));
+
+      const wallet = addedWallet();
+      expect(wallet.getUserHasSavedExport()).toBe(false);
+      expect(wallet.getEffectiveBirthHeight()).toBe(TIP);
+      expect(saveToDisk).toHaveBeenCalledTimes(1);
+      expect(saveToDisk).toHaveBeenCalledWith(false, { throwOnError: true });
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('disables the network switcher while wallet creation is in flight', async () => {
+      let resolveHeight!: (value: { height: number }) => void;
+      getLatestBlockHeight.mockReturnValue(
+        new Promise<{ height: number }>(resolve => {
+          resolveHeight = resolve;
+        }),
+      );
+      mockStorage(undefined);
+      const screen = renderScreen();
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('CreateWallet'));
+      });
+
+      expect(screen.getByTestId('OnboardingNetworkButton').props.accessibilityState).toMatchObject({ disabled: true });
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('OnboardingNetworkButton'));
+      });
+      expect(screen.queryByTestId('ToolTipMenuItem-signet')).toBeNull();
+      expect(switchNetwork).not.toHaveBeenCalled();
+
+      await act(async () => resolveHeight({ height: TIP }));
+      await waitFor(() => expect(navigateToWalletsList).toHaveBeenCalledTimes(1));
+    });
+
+    it('rolls back and does not navigate if the active network changes mid-creation', async () => {
+      let resolveHeight!: (value: { height: number }) => void;
+      getLatestBlockHeight.mockReturnValue(
+        new Promise<{ height: number }>(resolve => {
+          resolveHeight = resolve;
+        }),
+      );
+      mockStorage(undefined);
+      const screen = renderScreen();
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('CreateWallet'));
+      });
+
+      setActiveNetwork('signet');
+      await act(async () => resolveHeight({ height: TIP }));
+
+      expect(deleteWallet).toHaveBeenCalledWith(addedWallet());
+      expect(saveToDisk).not.toHaveBeenCalled();
+      expect(navigateToWalletsList).not.toHaveBeenCalled();
+    });
+
+    it('shows a clear error message when wallet generation fails and allows retry', async () => {
+      const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const generateSpy = jest.spyOn(HDSilentPaymentsWallet.prototype, 'generate').mockRejectedValueOnce(new Error('rng unavailable'));
+      mockStorage(undefined);
+      const screen = renderScreen();
+
+      await act(async () => fireEvent.press(screen.getByTestId('CreateWallet')));
+
+      expect(mockPresentAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ title: loc.errors.error, message: loc.onboarding.create_wallet_failed }),
+      );
+      expect(addWallet).not.toHaveBeenCalled();
+      expect(navigateToWalletsList).not.toHaveBeenCalled();
+
+      // Retry succeeds once the failure clears.
+      await act(async () => fireEvent.press(screen.getByTestId('CreateWallet')));
+      await waitFor(() => expect(navigateToWalletsList).toHaveBeenCalledTimes(1));
+
+      generateSpy.mockRestore();
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('shows a clear error message when saving fails during one-tap creation and allows retry', async () => {
+      const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      saveToDisk.mockRejectedValueOnce(new Error('keychain locked'));
+      mockStorage(undefined);
+      const screen = renderScreen();
+
+      await act(async () => fireEvent.press(screen.getByTestId('CreateWallet')));
+
+      expect(deleteWallet).toHaveBeenCalledWith(addedWallet());
+      expect(mockPresentAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ title: loc.errors.error, message: loc.onboarding.create_wallet_failed }),
+      );
+      expect(navigateToWalletsList).not.toHaveBeenCalled();
+
+      // Retry succeeds.
+      await act(async () => fireEvent.press(screen.getByTestId('CreateWallet')));
+      await waitFor(() => expect(navigateToWalletsList).toHaveBeenCalledTimes(1));
+
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('ignores rapid double-taps while wallet creation is in flight', async () => {
+      let resolveHeight!: (value: { height: number }) => void;
+      getLatestBlockHeight.mockReturnValue(
+        new Promise<{ height: number }>(resolve => {
+          resolveHeight = resolve;
+        }),
+      );
+      mockStorage(undefined);
+      const screen = renderScreen();
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('CreateWallet'));
+        fireEvent.press(screen.getByTestId('CreateWallet'));
+      });
+
+      await act(async () => resolveHeight({ height: TIP }));
+      await waitFor(() => expect(navigateToWalletsList).toHaveBeenCalledTimes(1));
+
+      expect(addWallet).toHaveBeenCalledTimes(1);
+      expect(mockPresentAlert).not.toHaveBeenCalled();
     });
   });
 });
