@@ -23,7 +23,7 @@ const snoozedUrgentPromptWalletIds = new Set<string>();
  * balances are already netted into `getBalance()`.
  */
 export const getWalletBackupExposureSats = (wallet: { getBalance(): number; getUnconfirmedBalance(): number }): number =>
-  wallet.getBalance() + Math.max(0, wallet.getUnconfirmedBalance());
+  Math.max(0, wallet.getBalance()) + Math.max(0, wallet.getUnconfirmedBalance());
 
 export const getBackupReminderUrgency = (isBackedUp: boolean, balanceSats: number): BackupReminderUrgency => {
   if (isBackedUp) return 'none';

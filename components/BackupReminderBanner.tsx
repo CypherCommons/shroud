@@ -1,19 +1,20 @@
 import React from 'react';
-import { StyleProp, StyleSheet, Text, TouchableOpacity, View, ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import type { PressableProps, StyleProp, ViewStyle } from 'react-native';
 import { ClashFont } from '../constants/fonts';
-import { BackupReminderUrgency } from '../helpers/backupReminder';
+import type { BackupReminderUrgency } from '../helpers/backupReminder';
 import loc from '../loc';
 import ChevronRightIcon from './icons/ChevronRightIcon';
 import KeyIcon from './icons/KeyIcon';
 import { useTheme } from './themes';
 
-interface BackupReminderBannerProps {
+export interface BackupReminderBannerProps extends Omit<PressableProps, 'onPress' | 'style'> {
   urgency: Exclude<BackupReminderUrgency, 'none'>;
   onPress: () => void;
   style?: StyleProp<ViewStyle>;
 }
 
-const BackupReminderBanner: React.FC<BackupReminderBannerProps> = ({ urgency, onPress, style }) => {
+export const BackupReminderBanner = ({ urgency, onPress, style, ...pressableProps }: BackupReminderBannerProps) => {
   const { colors } = useTheme();
   const isUrgent = urgency === 'urgent';
 
@@ -30,10 +31,10 @@ const BackupReminderBanner: React.FC<BackupReminderBannerProps> = ({ urgency, on
   const chevronColor = isUrgent ? colors.textCaution : colors.iconSecondary;
 
   return (
-    <TouchableOpacity
-      style={[styles.container, containerColors, style]}
+    <Pressable
+      {...pressableProps}
+      style={({ pressed }) => [styles.container, containerColors, pressed && styles.pressed, style]}
       onPress={onPress}
-      activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityLabel={`${title}. ${subtitle}`}
       testID="BackupReminderBanner"
@@ -50,7 +51,7 @@ const BackupReminderBanner: React.FC<BackupReminderBannerProps> = ({ urgency, on
         </Text>
       </View>
       <ChevronRightIcon color={chevronColor} />
-    </TouchableOpacity>
+    </Pressable>
   );
 };
 
@@ -58,11 +59,15 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 44,
     borderRadius: 14,
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 12,
     gap: 12,
+  },
+  pressed: {
+    opacity: 0.7,
   },
   iconBadge: {
     width: 36,
@@ -87,5 +92,3 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
 });
-
-export default BackupReminderBanner;

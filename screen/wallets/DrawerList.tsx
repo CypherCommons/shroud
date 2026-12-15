@@ -1,8 +1,8 @@
 import { DrawerContentScrollView, DrawerContentComponentProps } from '@react-navigation/drawer';
 import React, { memo, useCallback, useMemo } from 'react';
 import { InteractionManager, StyleSheet, ViewStyle } from 'react-native';
-import { TWallet } from '../../class/wallets/types';
-import BackupReminderBanner from '../../components/BackupReminderBanner';
+import type { TWallet } from '../../class/wallets/types';
+import { BackupReminderBanner } from '../../components/BackupReminderBanner';
 import { Header } from '../../components/Header';
 import { useTheme } from '../../components/themes';
 import { WalletCarouselItem } from '../../components/WalletsCarousel';

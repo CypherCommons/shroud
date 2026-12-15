@@ -2,7 +2,7 @@ import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { fireEvent, render } from '@testing-library/react-native';
 
-import BackupReminderBanner from '../../components/BackupReminderBanner';
+import { BackupReminderBanner } from '../../components/BackupReminderBanner';
 import { ShroudDefaultTheme } from '../../components/themes';
 import loc from '../../loc';
 

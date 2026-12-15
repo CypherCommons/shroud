@@ -154,8 +154,9 @@ describe('unit - PleaseBackup', () => {
     expect(goBack).toHaveBeenCalledTimes(1);
   });
 
-  it('alerts and stays on screen when saving backup status fails', async () => {
-    markWalletBackedUp.mockRejectedValue(new Error('save failed'));
+  it('alerts with a clear localized message and stays on screen when saving backup status fails', async () => {
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    markWalletBackedUp.mockRejectedValue(new Error('raw keychain failure'));
     const screen = renderScreen();
 
     revealAndProceedToVerify(screen);
@@ -167,11 +168,12 @@ describe('unit - PleaseBackup', () => {
     await waitFor(() =>
       expect(mockPresentAlert).toHaveBeenCalledWith({
         title: loc.errors.error,
-        message: 'save failed',
+        message: loc.pleasebackup.save_failed,
       }),
     );
     expect(goBack).not.toHaveBeenCalled();
     expect(navigateToWalletsList).not.toHaveBeenCalled();
+    consoleErrorSpy.mockRestore();
   });
 
   it('hides verification and requires re-reveal when the app leaves active state', () => {

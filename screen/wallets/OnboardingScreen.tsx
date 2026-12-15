@@ -2,10 +2,10 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, View, Text, StyleSheet, Image } from 'react-native';
 import { useTheme } from '../../components/themes';
 import { useExtendedNavigation } from '../../hooks/useExtendedNavigation';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { DetailViewStackParamList } from '../../navigation/DetailViewStackParamList';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { DetailViewStackParamList } from '../../navigation/DetailViewStackParamList';
 import { HDSilentPaymentsWallet } from '../../class/wallets/hd-bip352-wallet';
-import { TWallet } from '../../class/wallets/types';
+import type { TWallet } from '../../class/wallets/types';
 import { ClashFont } from '../../constants/fonts';
 import loc from '../../loc';
 import presentAlert from '../../components/Alert';
@@ -51,6 +51,15 @@ const OnboardingScreen: React.FC = () => {
   const isCreatingRef = useRef(false);
   const isBusy = isSwitchingNetwork || isCreating;
 
+  const showCreateWalletError = useCallback((error: unknown) => {
+    console.error('Failed to create wallet:', error);
+    presentAlert({
+      title: loc.errors.error,
+      message: loc.onboarding.create_wallet_failed,
+      hapticFeedback: HapticFeedbackTypes.NotificationError,
+    });
+  }, []);
+
   /**
    * Add a wallet made on this screen, date its scan and save it. Resolves false when it couldn't be
    * added or saved; a failed save takes it back out, so no wallet is shown that a restart would lose.
@@ -72,19 +81,15 @@ const OnboardingScreen: React.FC = () => {
           return false;
         }
         await saveToDisk(false, { throwOnError: true });
-      } catch (error: any) {
+      } catch (error: unknown) {
         deleteWallet(w);
-        presentAlert({
-          title: loc.errors.error,
-          message: error?.message ?? String(error),
-          hapticFeedback: HapticFeedbackTypes.NotificationError,
-        });
+        showCreateWalletError(error);
         return false;
       }
       triggerHapticFeedback(HapticFeedbackTypes.NotificationSuccess);
       return true;
     },
-    [addWallet, deleteWallet, saveToDisk],
+    [addWallet, deleteWallet, saveToDisk, showCreateWalletError],
   );
 
   const handleContinue = useCallback(async () => {
@@ -104,11 +109,13 @@ const OnboardingScreen: React.FC = () => {
       if (!(await addNewWallet(w, 'now'))) return;
 
       navigateToWalletsList();
+    } catch (error: unknown) {
+      showCreateWalletError(error);
     } finally {
       isCreatingRef.current = false;
       setIsCreating(false);
     }
-  }, [isSwitchingNetwork, wallets, navigateToWalletsList, addNewWallet]);
+  }, [isSwitchingNetwork, wallets, navigateToWalletsList, addNewWallet, showCreateWalletError]);
 
   const reuseRecoveryPhrase = useCallback(
     async (source: TWallet, scanFrom: ScanFrom) => {
@@ -126,12 +133,14 @@ const OnboardingScreen: React.FC = () => {
         // One phrase: backed up for the other chain means backed up for this one too.
         w.setUserHasSavedExport(source.getUserHasSavedExport());
         if (await addNewWallet(w, scanFrom)) navigateToWalletsList();
+      } catch (error: unknown) {
+        showCreateWalletError(error);
       } finally {
         isCreatingRef.current = false;
         setIsCreating(false);
       }
     },
-    [isSwitchingNetwork, wallets, navigateToWalletsList, addNewWallet],
+    [isSwitchingNetwork, wallets, navigateToWalletsList, addNewWallet, showCreateWalletError],
   );
 
   const onReusePress = useCallback(() => {

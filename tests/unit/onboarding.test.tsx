@@ -166,14 +166,35 @@ describe('unit - Onboarding', () => {
     });
 
     it('takes the wallet back out when it cannot be saved', async () => {
+      const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
       saveToDisk.mockRejectedValue(new Error('disk full'));
       mockStorage(signetWallet());
 
       await reuseWith(loc.onboarding.reuse_phrase_start_now);
 
       expect(deleteWallet).toHaveBeenCalledWith(addedWallet());
-      expect(mockPresentAlert).toHaveBeenLastCalledWith(expect.objectContaining({ title: loc.errors.error, message: 'disk full' }));
+      expect(mockPresentAlert).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: loc.errors.error, message: loc.onboarding.create_wallet_failed }),
+      );
       expect(navigateToWalletsList).not.toHaveBeenCalled();
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('shows a clear error message if deriving the reused wallet fails', async () => {
+      const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      mockStorage(signetWallet());
+      const fromMnemonicSpy = jest.spyOn(HDSilentPaymentsWallet, 'fromMnemonic').mockImplementationOnce(() => {
+        throw new Error('derivation error');
+      });
+
+      await reuseWith(loc.onboarding.reuse_phrase_start_now);
+
+      expect(mockPresentAlert).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: loc.errors.error, message: loc.onboarding.create_wallet_failed }),
+      );
+      expect(navigateToWalletsList).not.toHaveBeenCalled();
+      fromMnemonicSpy.mockRestore();
+      consoleErrorSpy.mockRestore();
     });
   });
 
@@ -238,6 +259,49 @@ describe('unit - Onboarding', () => {
       expect(deleteWallet).toHaveBeenCalledWith(addedWallet());
       expect(saveToDisk).not.toHaveBeenCalled();
       expect(navigateToWalletsList).not.toHaveBeenCalled();
+    });
+
+    it('shows a clear error message when wallet generation fails and allows retry', async () => {
+      const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const generateSpy = jest.spyOn(HDSilentPaymentsWallet.prototype, 'generate').mockRejectedValueOnce(new Error('rng unavailable'));
+      mockStorage(undefined);
+      const screen = renderScreen();
+
+      await act(async () => fireEvent.press(screen.getByTestId('CreateWallet')));
+
+      expect(mockPresentAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ title: loc.errors.error, message: loc.onboarding.create_wallet_failed }),
+      );
+      expect(addWallet).not.toHaveBeenCalled();
+      expect(navigateToWalletsList).not.toHaveBeenCalled();
+
+      // Retry succeeds once the failure clears.
+      await act(async () => fireEvent.press(screen.getByTestId('CreateWallet')));
+      await waitFor(() => expect(navigateToWalletsList).toHaveBeenCalledTimes(1));
+
+      generateSpy.mockRestore();
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('shows a clear error message when saving fails during one-tap creation and allows retry', async () => {
+      const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      saveToDisk.mockRejectedValueOnce(new Error('keychain locked'));
+      mockStorage(undefined);
+      const screen = renderScreen();
+
+      await act(async () => fireEvent.press(screen.getByTestId('CreateWallet')));
+
+      expect(deleteWallet).toHaveBeenCalledWith(addedWallet());
+      expect(mockPresentAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ title: loc.errors.error, message: loc.onboarding.create_wallet_failed }),
+      );
+      expect(navigateToWalletsList).not.toHaveBeenCalled();
+
+      // Retry succeeds.
+      await act(async () => fireEvent.press(screen.getByTestId('CreateWallet')));
+      await waitFor(() => expect(navigateToWalletsList).toHaveBeenCalledTimes(1));
+
+      consoleErrorSpy.mockRestore();
     });
 
     it('ignores rapid double-taps while wallet creation is in flight', async () => {

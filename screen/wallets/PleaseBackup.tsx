@@ -1,4 +1,5 @@
-import { RouteProp, useFocusEffect, useRoute } from '@react-navigation/native';
+import { useFocusEffect, useRoute } from '@react-navigation/native';
+import type { RouteProp } from '@react-navigation/native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -17,9 +18,9 @@ import { BlurView } from '@react-native-community/blur';
 import { useSettings } from '../../hooks/context/useSettings';
 import { useStorage } from '../../hooks/context/useStorage';
 import { useScreenProtect } from '../../hooks/useScreenProtect';
-import { useExtendedNavigation } from '../../hooks/useExtendedNavigation.ts';
+import { useExtendedNavigation } from '../../hooks/useExtendedNavigation';
 import { useProtectedAction } from '../../hooks/useProtectedAction';
-import { AddWalletStackParamList } from '../../navigation/AddWalletStack';
+import type { AddWalletStackParamList } from '../../navigation/AddWalletStack';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import loc from '../../loc';
 import presentAlert from '../../components/Alert';
@@ -40,15 +41,17 @@ import CameraOffIcon from '../../components/icons/CameraOffIcon';
 import CheckboxUncheckedIcon from '../../components/icons/CheckboxUncheckedIcon';
 import CheckboxCheckedIcon from '../../components/icons/CheckboxCheckedIcon';
 import RevealEyeIcon from '../../components/icons/RevealEyeIcon';
-import { measureRectInWindow, Rect, rectRelativeTo } from '../../helpers/windowRect';
+import { measureRectInWindow, rectRelativeTo } from '../../helpers/windowRect';
+import type { Rect } from '../../helpers/windowRect';
 
 type RouteProps = RouteProp<AddWalletStackParamList, 'PleaseBackup'>;
 
-enum BackupStep {
-  INTRO = 'intro',
-  SHOW_SEED = 'show-seed',
-  VERIFY = 'verify',
-}
+const BackupStep = {
+  INTRO: 'intro',
+  SHOW_SEED: 'show-seed',
+  VERIFY: 'verify',
+} as const;
+type BackupStep = (typeof BackupStep)[keyof typeof BackupStep];
 
 const BACKUP_TIPS = [
   { Icon: WritePaperIcon, bold: loc.pleasebackup.tip_paper_bold, body: loc.pleasebackup.tip_paper_body },
@@ -145,11 +148,12 @@ const PleaseBackup: React.FC = () => {
       InteractionManager.runAfterInteractions(() => {
         exitBackup();
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       isCompletingRef.current = false;
+      console.error('Failed to save backup status:', error);
       presentAlert({
         title: loc.errors.error,
-        message: error?.message ?? String(error),
+        message: loc.pleasebackup.save_failed,
       });
     }
   }, [wallet, markWalletBackedUp, exitBackup]);

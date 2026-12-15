@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useReducer, useRef, useMemo, useState } from 'react';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import useAppState from '../../hooks/useAppState';
-import BackupReminderBanner from '../../components/BackupReminderBanner';
+import { BackupReminderBanner } from '../../components/BackupReminderBanner';
 import ScanProgressBar from '../../components/ScanProgressBar';
 import {
   getBackupReminderUrgency,

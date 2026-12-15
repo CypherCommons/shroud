@@ -668,8 +668,8 @@ export class ShroudApp {
       this.saveToRealmKeyValue(realmkeyValue, 'data', JSON.stringify(data));
       this.saveToRealmKeyValue(realmkeyValue, ShroudApp.FLAG_ENCRYPTED, this.cachedPassword ? '1' : '');
       realmkeyValue.close();
-    } catch (error: any) {
-      const message = error?.message ?? String(error);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
       console.error('save to disk exception:', message);
       if (message.includes('Realm file decryption failed')) {
         console.warn('purging realm key-value database file');
