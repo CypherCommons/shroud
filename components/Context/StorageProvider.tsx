@@ -35,7 +35,6 @@ interface StorageContextType {
   walletsInitialized: boolean;
   setWalletsInitialized: (initialized: boolean) => void;
   refreshAllWalletTransactions: (lastSnappedTo?: number, showUpdateStatusIndicator?: boolean) => Promise<void>;
-  resetWallets: () => void;
   wipeDevice: () => Promise<void>;
   walletTransactionUpdateStatus: WalletTransactionsStatus | string;
   setWalletTransactionUpdateStatus: (status: WalletTransactionsStatus | string) => void;
@@ -48,7 +47,7 @@ interface StorageContextType {
   encryptStorage: typeof shroudApp.encryptStorage;
   exportEncryptedBackup: typeof shroudApp.exportEncryptedBackup;
   sleep: typeof shroudApp.sleep;
-  createFakeStorage: typeof shroudApp.createFakeStorage;
+  createFakeStorage: (fakePassword: string) => Promise<boolean>;
   decryptStorage: typeof shroudApp.decryptStorage;
   isPasswordInUse: typeof shroudApp.isPasswordInUse;
   cachedPassword: typeof shroudApp.cachedPassword;
@@ -288,25 +287,6 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
     [deleteWallet, saveToDisk, wallets],
   );
 
-  const resetWallets = useCallback(() => {
-    setWallets(shroudApp.getWallets());
-  }, []);
-
-  // Forgot-PIN reset: wipes the wallet data and the PIN. The queued save is cancelled and txMetadata
-  // cleared first, since saveToDisk() copies it back into the singleton on every save.
-  const wipeDevice = useCallback(async () => {
-    if (persistTimeoutRef.current) {
-      clearTimeout(persistTimeoutRef.current);
-      persistTimeoutRef.current = null;
-    }
-    txMetadata.current = {};
-    await shroudApp.wipeAllData();
-    // Chat keeps its own encrypted records beside the wallet's; a device wipe takes them too.
-    await wipeAllChatStorage(AsyncStorage).catch(e => console.warn('could not wipe chat storage', e));
-    await clearPin();
-    setWallets([]);
-  }, []);
-
   const attachWalletCallbacks = useCallback(
     (walletsToWire: TWallet[]) => {
       walletsToWire.forEach(wallet => {
@@ -341,6 +321,55 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
       }
     });
   }, []);
+
+  /** Stop wallets about to leave memory: no scan, poll, queued save or callback may outlive them. */
+  const stopWallets = useCallback(
+    async (outgoingWallets: TWallet[]) => {
+      await Promise.all(outgoingWallets.filter(isScannable).map(wallet => wallet.cancelScanAndWait()));
+      detachWalletCallbacks(outgoingWallets);
+      if (persistTimeoutRef.current) {
+        clearTimeout(persistTimeoutRef.current);
+        persistTimeoutRef.current = null;
+      }
+      setScanState(IDLE_SCAN_STATE);
+    },
+    [detachWalletCallbacks],
+  );
+
+  // Forgot-PIN reset: wipes the wallet data and the PIN. txMetadata is cleared first, since
+  // saveToDisk() copies it back into the singleton on every save.
+  const wipeDevice = useCallback(async () => {
+    await stopWallets([...shroudApp.getAllWalletsAcrossNetworks()]);
+    txMetadata.current = {};
+    await shroudApp.wipeAllData();
+    // Chat keeps its own encrypted records beside the wallet's; a device wipe takes them too.
+    await wipeAllChatStorage(AsyncStorage).catch(e => console.warn('could not wipe chat storage', e));
+    await clearPin();
+    setWallets([]);
+  }, [stopWallets]);
+
+  /** Switch to a new, empty plausible-deniability decoy storage. */
+  const createFakeStorage = useCallback(
+    async (fakePassword: string): Promise<boolean> => {
+      const outgoingWallets = [...shroudApp.getAllWalletsAcrossNetworks()];
+      await stopWallets(outgoingWallets);
+      let created = false;
+      try {
+        created = await shroudApp.createFakeStorage(fakePassword);
+      } finally {
+        if (created) {
+          // saveToDisk() copies this into the singleton; left as is, the real memos land in the decoy.
+          txMetadata.current = {};
+          setWallets([...shroudApp.getWallets()]);
+        } else {
+          // TODO: restart the outgoing wallets' scans once scanning can be re-enabled after cancelScan().
+          attachWalletCallbacks(outgoingWallets);
+        }
+      }
+      return created;
+    },
+    [stopWallets, attachWalletCallbacks],
+  );
 
   /**
    * Move the app to another chain.
@@ -571,8 +600,7 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
       setWalletsInitialized,
       refreshAllWalletTransactions,
       sleep: shroudApp.sleep,
-      createFakeStorage: shroudApp.createFakeStorage,
-      resetWallets,
+      createFakeStorage,
       wipeDevice,
       decryptStorage: shroudApp.decryptStorage,
       isPasswordInUse: shroudApp.isPasswordInUse,
@@ -596,7 +624,7 @@ export const StorageProvider = ({ children }: { children: React.ReactNode }) => 
       walletsInitialized,
       setWalletsInitialized,
       refreshAllWalletTransactions,
-      resetWallets,
+      createFakeStorage,
       wipeDevice,
       walletTransactionUpdateStatus,
       handleWalletDeletion,

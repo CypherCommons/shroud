@@ -246,24 +246,34 @@ export class ShroudApp {
    * Encrypts the bucket and saves it storage
    */
   createFakeStorage = async (fakePassword: string): Promise<boolean> => {
-    usedBucketNum = false; // resetting currently used bucket so we wont overwrite it
-    this.wallets = [];
-    this.tx_metadata = {};
-    this.contacts = {};
+    // Wait out a save already in flight and hold its lock, so it can't write back a bucket list
+    // without the decoy, or the emptied wallets into the real bucket.
+    // eslint-disable-next-line no-unmodified-loop-condition -- saveToDisk() clears it while this awaits
+    while (savingInProgress) await new Promise(resolve => setTimeout(resolve, 100));
+    savingInProgress = 1;
+    try {
+      const data: TBucketStorage = {
+        wallets: [],
+        tx_metadata: {},
+        contacts: {},
+      };
 
-    const data: TBucketStorage = {
-      wallets: [],
-      tx_metadata: {},
-      contacts: {},
-    };
+      const buckets = JSON.parse(await this.getItem('data'));
+      buckets.push(encryption.encrypt(JSON.stringify(data), fakePassword));
+      const bucketsString = JSON.stringify(buckets);
+      await this.setItem('data', bucketsString);
+      if ((await this.getItem('data')) !== bucketsString) return false;
 
-    let buckets = await this.getItem('data');
-    buckets = JSON.parse(buckets);
-    buckets.push(encryption.encrypt(JSON.stringify(data), fakePassword));
-    this.cachedPassword = fakePassword;
-    const bucketsString = JSON.stringify(buckets);
-    await this.setItem('data', bucketsString);
-    return (await this.getItem('data')) === bucketsString;
+      // Switch only once the decoy bucket is on disk, so a failure leaves the real wallet loaded.
+      usedBucketNum = false; // resetting currently used bucket so we wont overwrite it
+      this.wallets = [];
+      this.tx_metadata = {};
+      this.contacts = {};
+      this.cachedPassword = fakePassword;
+      return true;
+    } finally {
+      savingInProgress = 0;
+    }
   };
 
   /**

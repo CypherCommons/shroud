@@ -68,6 +68,37 @@ describe('ShroudApp persistence', () => {
     assert.deepStrictEqual(decoy.contacts, {});
   });
 
+  it('createFakeStorage waits for a save in flight, so neither bucket is lost', async () => {
+    const app = new ShroudApp();
+    app.tx_metadata = { abc: { memo: 'real' } };
+    await app.encryptStorage('real-password');
+
+    const save = app.saveToDisk();
+    assert.strictEqual(await app.createFakeStorage('duress-password'), true);
+    await save;
+
+    const decoy = new ShroudApp();
+    assert.strictEqual(await decoy.loadFromDisk('duress-password'), true);
+    assert.deepStrictEqual(decoy.tx_metadata, {});
+    const real = new ShroudApp();
+    assert.strictEqual(await real.loadFromDisk('real-password'), true);
+    assert.deepStrictEqual(real.tx_metadata, { abc: { memo: 'real' } });
+  });
+
+  it('createFakeStorage leaves the real storage loaded when the write fails', async () => {
+    const app = new ShroudApp();
+    app.tx_metadata = { abc: { memo: 'real' } };
+    app.contacts = { [ADDR_A]: { name: 'Anmol Sharma', createdAt: 1000, colorIndex: 2 } };
+    await app.encryptStorage('real-password');
+    jest.spyOn(app, 'setItem').mockRejectedValueOnce(new Error('keystore unavailable'));
+
+    await expect(app.createFakeStorage('duress-password')).rejects.toThrow('keystore unavailable');
+
+    assert.strictEqual(app.cachedPassword, 'real-password');
+    assert.deepStrictEqual(app.tx_metadata, { abc: { memo: 'real' } });
+    assert.deepStrictEqual(app.contacts, { [ADDR_A]: { name: 'Anmol Sharma', createdAt: 1000, colorIndex: 2 } });
+  });
+
   it('wipeAllData leaves no readable or encrypted data behind, decoy buckets included', async () => {
     const app = new ShroudApp();
     app.contacts = { [ADDR_A]: { name: 'Anmol Sharma', createdAt: 1000, colorIndex: 2 } };
