@@ -60,10 +60,10 @@ export const ContactsProvider = ({ children }: { children: React.ReactNode }) =>
 
   const deleteContact = useCallback(async (address: string) => persist(removeContact(shroudApp.contacts, address)), [persist]);
 
-  // Mirrors StorageProvider's resetWallets(): re-syncs from the shroudApp singleton after an
-  // operation that mutates it directly, such as createFakeStorage() switching to the
-  // plausible-deniability decoy bucket. Without this, the real contact list would remain in
-  // React state — and visible via the Contacts screen — after switching to decoy storage.
+  // Re-syncs from the shroudApp singleton after an operation that mutates it directly, such as
+  // createFakeStorage() switching to the plausible-deniability decoy bucket. Without this, the
+  // real contact list would remain in React state — and visible via the Contacts screen — after
+  // switching to decoy storage.
   const resetContacts = useCallback(() => {
     setContacts(shroudApp.contacts);
   }, []);

@@ -22,7 +22,7 @@ import { ClashFont } from '../constants/fonts';
 const PlausibleDeniability: React.FC = () => {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const { cachedPassword, isPasswordInUse, createFakeStorage, resetWallets } = useStorage();
+  const { cachedPassword, isPasswordInUse, createFakeStorage } = useStorage();
   const { resetContacts } = useContacts();
   const [isLoading, setIsLoading] = useState(false);
   const [modalType, setModalType] = useState<keyof typeof MODAL_TYPES>(MODAL_TYPES.CREATE_FAKE_STORAGE);
@@ -45,8 +45,7 @@ const PlausibleDeniability: React.FC = () => {
     }
 
     try {
-      await createFakeStorage(password);
-      resetWallets();
+      if (!(await createFakeStorage(password))) throw new Error('Decoy storage was not written');
       resetContacts();
       triggerHapticFeedback(HapticFeedbackTypes.NotificationSuccess);
 
